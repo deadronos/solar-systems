@@ -75,10 +75,10 @@ Never write to the sim from the UI except through its public control API (`clock
 
 ## Keyboard
 
-`TimeControls` and `TopBar` register `window` keydown handlers. Time shortcuts ignore
-interactive controls and handled events. `TopBar` ignores inputs and selects:
+`TimeControls` and `TopBar` register `window` keydown handlers. Both ignore OS/browser modifier
+combos (`Ctrl`/`Cmd`/`Alt`, except `Alt+←/→`), interactive/editable controls, and handled events:
 
-- Space pauses or resumes outside interactive controls. `[` and `]` change speed.
+- Space pauses or resumes outside interactive controls. `[` / `,` and `]` / `.` change speed.
   `R` reverses and `N` jumps to now (orrery mode only).
 - Esc clears the selection; `F` toggles follow; `H` resets to the Sun overview; Alt+←/→ goes back
   and forward.

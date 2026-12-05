@@ -74,7 +74,7 @@ Add a body by appending to `PLANETS`/`SUN` (`data/planets.ts`), `MINOR_BODIES` (
 helper: frame `parentEquator`, synchronous rotation by default). Optional styling goes in
 `src/render/appearance.ts`; the sim catalog holds physical data only. `gm` (km³/s²) is
 the single source of gravity for the trip planner. Every body a settlement sits on, and its
-planet, must have one; `data/data.test.ts` checks this. A body without `gm` counts as
+planet, must have one; `logistics/data/data.test.ts` checks this. A body without `gm` counts as
 massless.
 
 ## Belts

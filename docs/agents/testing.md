@@ -11,8 +11,9 @@ How tests are organised and which patterns to reuse. Read this before adding or 
 
 - Vitest, `environment: 'node'`, colocated `*.test.ts` next to the code (one per area:
   `core/core.test.ts`, `economy/contracts.test.ts`…). React rendering can be tested with
-  `renderToString` (`ui/logistics/inspectors/inspectors.test.tsx`). The provider lifecycle
-  test uses `happy-dom` to mount and unmount a React root.
+  `renderToString` (`ui/logistics/inspectors/inspectors.test.tsx`). DOM-mounting tests
+  (`SimulationContext.test.tsx`, `Hud.test.tsx`, `Ledgers.test.tsx`, `ErrorBoundary.test.tsx`)
+  use `happy-dom` to mount and unmount React roots.
 - `pnpm test` runs everything except the performance guard in about 50 s, most of it the
   five 20-year soaks. `pnpm test:perf` runs the guard alone; `pnpm check` runs it last. A three.js
   CJS deprecation warning in the output is expected noise.

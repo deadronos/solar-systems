@@ -31,7 +31,7 @@ Scene structure and the patterns every scene component follows. Read this before
 - **Read stores imperatively inside `useFrame`:** `useViewStore.getState()` and
   `useSelectionStore.getState()`, not hooks. A hook re-renders the component; `getState()`
   doesn't. Use hooks only for values that change the React tree (`visible={…}` on
-  `Starfield`, the list of trajectories).
+  `Starfield`).
 - **Positions:** `relativeToScene(eph.position(id), frame.origin, obj.position)`. Groups are
   placed relative to the origin. Geometry stays origin-free (local to its parent or anchor).
 - **Sizes:** `pixelsPerUnit(camera, distance, size.height)` drives the minimum on-screen body
@@ -61,8 +61,8 @@ Scene structure and the patterns every scene component follows. Read this before
   expose uniforms via `material.userData`. Examples: `beltShader.ts` (Kepler on the GPU),
   `TrajectoryLayer` (flown/unflown dimming).
 - Keep float32 values small: `BeltPoints` re-anchors its epoch so `uDt` stays short.
-  Trajectories upload positions relative to an anchor sample and dim by `aTime` (days after
-  departure) against `uNow`.
+  Trajectories upload positions relative to an anchor sample and dim by `aFrac` against the
+  per-slot progress stored in `uSlots` (`DataTexture`).
 - If GLSL has a JS mirror (`solveKeplerFixed`), keep the two in sync. A test checks the mirror.
 - **Ships** (`ShipLayer`) are one `Points` draw: a diamond per ship in its company colour,
   `depthTest` off so docked ships show over their body. Each frame writes the visible ships'

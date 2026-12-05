@@ -22,7 +22,7 @@ recipes, 9 settlements (Earth Exchange is the **deep market**: unlimited stock a
 outside the economy's ledger, with prices that move only with recent trade), 8 ship classes across 5 engine tiers, personalities and starting companies.
 
 Scenario balance settings live in `ScenarioConfig.constants`, grouped into `markets`,
-`population`, `contracts`, `ships`, `companies`, `ai` and `nav`. Defaults are defined in
+`population`, `industry`, `contracts`, `ships`, `companies`, `ai` and `nav`. Defaults are defined in
 `data/economyConstants.ts`. To sweep a setting, copy the scenario, its `constants` object, and
 the section being changed. For example, a scenario with a lower contract size cap uses:
 
