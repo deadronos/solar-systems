@@ -169,7 +169,7 @@ export class AiBrain implements CompanyController {
     const dest = view.settlement(c.settlementId)!;
     const held = ship.cargo[c.good] ?? 0;
     const label = `Contract: ${fmtTonnes(c.qty)} ${c.good} → ${dest.name} for ${fmtMoney(c.reward)}`;
-    if (held >= c.qty - 1e-9) {
+    if (held >= c.qty - 1e-9 && (c.kind !== 'freight' || c.status === 'loaded')) {
       if (here === c.settlementId) {
         decision.commands.push({ type: 'DeliverContract', contractId: c.id });
         this.#jobs.delete(ship.id);
@@ -220,6 +220,7 @@ export class AiBrain implements CompanyController {
           decision.intent = label;
           return;
         }
+        decision.commands.pop();
       }
     }
     const src = this.#landedSource(view, ship, c.good, need, c.settlementId);
@@ -325,7 +326,10 @@ export class AiBrain implements CompanyController {
       qty,
       maxPrice: ask * view.ai.buyPriceLimitFactor,
     });
-    if (!this.#dispatch(view, ship, job.destId, decision.commands)) return false;
+    if (!this.#dispatch(view, ship, job.destId, decision.commands)) {
+      decision.commands.pop();
+      return false;
+    }
     job.qty = qty;
     job.buyPrice = ask;
     decision.intent = `Trade: ${fmtTonnes(qty)} ${job.good} ${view.settlement(here)?.name} ${fmtMoney(ask)}/t → ${view.settlement(job.destId)?.name}`;
@@ -339,10 +343,17 @@ export class AiBrain implements CompanyController {
       const held = ship.cargo[g] ?? 0;
       if (held <= 0) continue;
       const qty = Math.min(held, view.demandRoom(here, g));
-      if (qty > 1e-6 && view.bid(here, g, qty) > 0) {
-        decision.commands.push({ type: 'SellCargo', shipId: ship.id, good: g, qty, minPrice: 0 });
+      const sellQty = qty > 1e-6 && view.bid(here, g, qty) > 0 ? qty : 0;
+      if (sellQty > 0) {
+        decision.commands.push({
+          type: 'SellCargo',
+          shipId: ship.id,
+          good: g,
+          qty: sellQty,
+          minPrice: 0,
+        });
       }
-      if (held - qty > 1e-6) remaining = true;
+      if (held - sellQty > 1e-6) remaining = true;
     }
     const sold = decision.commands.some((c) => c.type === 'SellCargo' && c.shipId === ship.id);
     if (!remaining) {
