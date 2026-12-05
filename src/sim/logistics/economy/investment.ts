@@ -155,8 +155,10 @@ function evaluate(
   const c = world.constants.industry;
   const wpu = recipe.workersPerUnitPerDay;
   if (!(wpu > 0)) return null;
-  // Only life support may draw on the workers industry already employs (see startProject).
-  if (!producesSurvival(world, recipe)) idle = Math.min(idle, s.idleWorkers ?? 0);
+  // Only life support (and its urgent upstream chain) may draw on workers industry already employs.
+  if (!producesSurvival(world, recipe) && !recipe.outputs.some((o) => upstream.has(o.good))) {
+    idle = Math.min(idle, s.idleWorkers ?? 0);
+  }
   const existing = s.facilities.find((f) => f.recipeId === recipe.id);
   let addRatePerDay: number;
   if (existing) {
