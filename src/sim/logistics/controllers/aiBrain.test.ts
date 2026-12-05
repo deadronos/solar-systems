@@ -186,6 +186,122 @@ describe('AiBrain', () => {
     expect(w.events.recent(10_000).some((e) => e.type === 'ShipOrdered')).toBe(true);
   });
 
+  it('does not emit an orphaned BuyCargo when dispatch fails', () => {
+    const w = createWorld(
+      scenario([
+        company({
+          cash: 50_000_000,
+          ships: [{ classId: 'torch-courier', siteId: 'earth-exchange', name: 'A' }],
+        }),
+      ]),
+      eph,
+    );
+    w.advanceTo(START_JD + 1);
+    const ship = [...w.ships.values()][0]!;
+    const brain = new AiBrain();
+    const cId = 'c-orphan';
+    w.contracts.set(cId, {
+      id: cId,
+      kind: 'delivery',
+      settlementId: 'col',
+      pickupSettlementId: null,
+      good: 'electronics',
+      qty: 1,
+      reward: 50_000_000,
+      postedJd: w.jd,
+      deadlineJd: w.jd + 120,
+      status: 'open',
+      companyId: null,
+      shipId: null,
+      escrowCost: 0,
+      late: false,
+    });
+    // First decision accepts the contract and records it in the brain's job map.
+    const acceptCmds = brain.decide(createCompanyView(w, 'ai'), [
+      { kind: 'shipIdle', shipId: ship.id },
+    ]);
+    expect(acceptCmds.some((c) => c.type === 'AcceptContract' && c.contractId === cId)).toBe(true);
+    const contract = w.contracts.get(cId)!;
+    contract.status = 'accepted';
+    contract.companyId = 'ai';
+    contract.shipId = ship.id;
+    ship.contractId = cId;
+    // Now drop cash so 1 t electronics is affordable, but fusion fuel for the trip is not.
+    w.companies.get('ai')!.cash = 100_000;
+    const cmds = brain.decide(createCompanyView(w, 'ai'), [{ kind: 'shipIdle', shipId: ship.id }]);
+    expect(cmds.some((c) => c.type === 'BuyCargo')).toBe(false);
+  });
+
+  it('routes unsold cargo to a solvent buyer when local bid is zero despite demandRoom', () => {
+    const brokeColony: SettlementDef = { ...colony, treasury: 0 };
+    const w = createWorld(
+      {
+        ...DEFAULT_SCENARIO,
+        settlements: [earth, brokeColony],
+        companies: [company({ ships: [{ classId: 'torch-courier', siteId: 'col', name: 'A' }] })],
+      },
+      eph,
+    );
+    w.advanceTo(START_JD + 1);
+    const ship = [...w.ships.values()][0]!;
+    ship.cargo.electronics = 10;
+    const view = createCompanyView(w, 'ai');
+    expect(view.demandRoom('col', 'electronics')).toBeGreaterThanOrEqual(10);
+    expect(view.bid('col', 'electronics', 10)).toBe(0);
+
+    const cmds = new AiBrain().decide(view, [{ kind: 'shipIdle', shipId: ship.id }]);
+    expect(cmds.some((c) => c.type === 'SellCargo')).toBe(false);
+    expect(cmds.some((c) => c.type === 'PlanAndDispatch' && c.toSiteId === 'earth-exchange')).toBe(
+      true,
+    );
+  });
+
+  it('loads an unloaded freight contract before delivering even if holding leftover cargo', () => {
+    const w = createWorld(
+      scenario([
+        company({ ships: [{ classId: 'torch-courier', siteId: 'earth-exchange', name: 'A' }] }),
+      ]),
+      eph,
+    );
+    w.advanceTo(START_JD + 1);
+    const ship = [...w.ships.values()][0]!;
+    const brain = new AiBrain();
+    w.contracts.set('c-freight', {
+      id: 'c-freight',
+      kind: 'freight',
+      settlementId: 'col',
+      pickupSettlementId: 'earth-exchange',
+      good: 'electronics',
+      qty: 5,
+      reward: 50_000_000,
+      postedJd: w.jd,
+      deadlineJd: w.jd + 120,
+      status: 'open',
+      companyId: null,
+      shipId: null,
+      escrowCost: 0,
+      late: false,
+    });
+    const acceptCmds = brain.decide(createCompanyView(w, 'ai'), [
+      { kind: 'shipIdle', shipId: ship.id },
+    ]);
+    expect(
+      acceptCmds.some((c) => c.type === 'AcceptContract' && c.contractId === 'c-freight'),
+    ).toBe(true);
+    const contract = w.contracts.get('c-freight')!;
+    contract.status = 'accepted';
+    contract.companyId = 'ai';
+    contract.shipId = ship.id;
+    ship.contractId = 'c-freight';
+    ship.cargo.electronics = 10;
+
+    const cmds = brain.decide(createCompanyView(w, 'ai'), [{ kind: 'shipIdle', shipId: ship.id }]);
+    expect(cmds.some((c) => c.type === 'LoadContractCargo' && c.contractId === 'c-freight')).toBe(
+      true,
+    );
+    expect(cmds.some((c) => c.type === 'DeliverContract')).toBe(false);
+  });
+
   it('runs the default scenario for a year without throwing and everyone trades', () => {
     const w = createWorld(DEFAULT_SCENARIO, eph, { controllers: true });
     w.advanceTo(START_JD + 365);
