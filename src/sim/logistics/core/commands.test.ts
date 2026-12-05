@@ -185,4 +185,55 @@ describe('commands', () => {
     w.issue('t', [{ type: 'BuyCargo', shipId: ship.id, good: 'fuel', qty: 1, maxPrice: 1e9 }]);
     expect(w.issue('t', [{ type: 'SellShip', shipId: ship.id }])).toEqual([false]);
   });
+
+  it('rejects NaN price limits, allows pre-tick-1 deep-market sell quotes, and tags shipId on rejected contract commands', () => {
+    const w = createWorld(scenario('chem-tug', 'earth-exchange'), eph);
+    const ship = [...w.ships.values()][0]!;
+    // Deep market consumptionPerDay is initialized before tick 1 so Earth sell quotes are positive.
+    expect(w.settlements.get('earth-exchange')!.market.fuel.consumptionPerDay).toBe(1);
+
+    // NaN maxPrice is rejected.
+    expect(
+      w.issue('t', [
+        { type: 'BuyCargo', shipId: ship.id, good: 'fuel', qty: 1, maxPrice: Number.NaN },
+      ]),
+    ).toEqual([false]);
+
+    // Buy 1 t, then NaN minPrice is rejected, while valid minPrice succeeds before tick 1.
+    expect(
+      w.issue('t', [{ type: 'BuyCargo', shipId: ship.id, good: 'fuel', qty: 1, maxPrice: 1e9 }]),
+    ).toEqual([true]);
+    expect(
+      w.issue('t', [
+        { type: 'SellCargo', shipId: ship.id, good: 'fuel', qty: 1, minPrice: Number.NaN },
+      ]),
+    ).toEqual([false]);
+    expect(
+      w.issue('t', [{ type: 'SellCargo', shipId: ship.id, good: 'fuel', qty: 1, minPrice: 0 }]),
+    ).toEqual([true]);
+
+    // Failed contract command includes shipId on CommandRejected.
+    w.contracts.set('c-unloaded', {
+      id: 'c-unloaded',
+      kind: 'freight',
+      settlementId: 'earth-exchange',
+      pickupSettlementId: 'gateway',
+      good: 'fuel',
+      qty: 1,
+      reward: 1_000,
+      postedJd: w.jd,
+      deadlineJd: w.jd + 30,
+      status: 'accepted',
+      companyId: 't',
+      shipId: ship.id,
+      escrowCost: 0,
+      late: false,
+    });
+    expect(w.issue('t', [{ type: 'DeliverContract', contractId: 'c-unloaded' }])).toEqual([false]);
+    expect(w.events.recent(1)[0]).toMatchObject({
+      type: 'CommandRejected',
+      reason: 'not-loaded',
+      shipId: ship.id,
+    });
+  });
 });

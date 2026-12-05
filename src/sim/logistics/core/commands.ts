@@ -280,7 +280,7 @@ function apply(world: LogisticsWorld, companyId: string, cmd: Command): void {
       const e = site.market[cmd.good];
       if (e.stock < cmd.qty) reject('insufficient-stock');
       const price = quoteBuy(world, site, cmd.good, cmd.qty);
-      if (price > cmd.maxPrice) reject('price-above-limit');
+      if (!(price <= cmd.maxPrice)) reject('price-above-limit');
       spend(world, company, ship, price * cmd.qty, site);
       if (!site.isDeepMarket) e.stock -= cmd.qty;
       recordDeepTrade(site, cmd.good, -cmd.qty);
@@ -309,13 +309,13 @@ function apply(world: LogisticsWorld, companyId: string, cmd: Command): void {
         contract?.kind === 'freight' && contract.status === 'loaded' && contract.good === cmd.good
           ? contract.qty
           : 0;
-      if (reserved > 0 && onBoard - cmd.qty < reserved) reject('cargo-reserved');
+      if (reserved > 0 && onBoard - cmd.qty < reserved - 1e-9) reject('cargo-reserved');
       const e = site.market[cmd.good];
       if (!site.isDeepMarket && cmd.qty > maxBuyQty(e, c.markets) + 1e-9)
         reject('market-saturated');
       const price = quoteSell(world, site, cmd.good, cmd.qty, availableFunds(site));
       if (price <= 0) reject('no-demand');
-      if (price < cmd.minPrice) reject('price-below-limit');
+      if (!(price >= cmd.minPrice)) reject('price-below-limit');
       if (!site.isDeepMarket) e.stock += cmd.qty;
       creditSettlement(world, site, -price * cmd.qty);
       recordDeepTrade(site, cmd.good, cmd.qty);
@@ -539,7 +539,7 @@ export function applyCommand(world: LogisticsWorld, companyId: string, cmd: Comm
     return true;
   } catch (err) {
     if (!(err instanceof Rejection)) throw err;
-    return rejected(world, companyId, cmd, err.reason, 'shipId' in cmd ? cmd.shipId : undefined);
+    return rejected(world, companyId, cmd, err.reason, commandShipId(world, cmd));
   }
 }
 

@@ -101,7 +101,7 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
     ask: (sid, good, qty = 0) => quoteBuy(world, site(sid), good, qty),
     bid: (sid, good, qty, incomingT = 0) => {
       const s = site(sid);
-      return quoteSell(world, s, good, qty, availableFunds(s), incomingT);
+      return quoteSell(world, s, good, qty, availableFunds(s), s.isDeepMarket ? 0 : incomingT);
     },
     inbound: (sid, good) => (inbound ??= buildInbound()).get(sid)?.[good] ?? 0,
     demandRoom: (sid, good) => {
