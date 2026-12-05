@@ -22,11 +22,18 @@ export class ErrorBoundary extends Component<
     console.error(`[${this.props.label}]`, error, info.componentStack);
   }
 
+  reset = () => {
+    this.setState({ error: null });
+  };
+
   override render() {
     if (this.state.error) {
       return (
         <section className="panel">
-          <p className="muted">The {this.props.label} hit an error and was reset.</p>
+          <p className="muted">The {this.props.label} hit an error.</p>
+          <button type="button" className="chip" onClick={this.reset}>
+            Retry
+          </button>
         </section>
       );
     }
