@@ -71,6 +71,7 @@ export function surfaceTexture(id: string, look: Appearance): Texture {
     look.secondary ? 0 : 0.35,
   );
   const ocean = new Color('#1d4f8f');
+  const deepOcean = new Color('#0c2d5a');
   const land = new Color('#4f7a3a');
   const desert = new Color('#b59a68');
   const ice = new Color('#f2f5f7');
@@ -94,7 +95,7 @@ export function surfaceTexture(id: string, look: Appearance): Texture {
           if (polar > 0.86) tmp.copy(ice);
           else if (n > 0.52)
             tmp.copy(land).lerp(desert, Math.max(0, 1 - Math.abs(polar - 0.35) * 4) * 0.7);
-          else tmp.copy(ocean).lerp(new Color('#0c2d5a'), 0.5 - n);
+          else tmp.copy(ocean).lerp(deepOcean, 0.5 - n);
           const cloud = noise(u + 0.37, lat, 4);
           if (cloud > 0.58) tmp.lerp(ice, Math.min(1, (cloud - 0.58) * 4));
           break;

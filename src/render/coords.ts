@@ -31,5 +31,3 @@ export function pixelsPerUnit(camera: PerspectiveCamera, distance: number, viewp
   const halfFov = (camera.fov * Math.PI) / 360;
   return viewportHeight / (2 * Math.tan(halfFov) * Math.max(distance, 1e-12));
 }
-
-export const scratchVec = new Vector3();

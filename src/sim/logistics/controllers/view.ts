@@ -42,6 +42,8 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
     return s;
   };
   let settlementsSorted: Settlement[] | null = null;
+  let shipsCached: ReturnType<CompanyView['ships']> | null = null;
+  let openContractsCached: ReturnType<CompanyView['openContracts']> | null = null;
   // Rivals' cargo bound for each settlement, built on first use (one pass over all ships).
   let inbound: Map<string, Partial<Record<GoodId, number>>> | null = null;
   const buildInbound = () => {
@@ -70,12 +72,12 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
     company: snapshot(company),
     personality: snapshot(personality),
     ships: () =>
-      Object.freeze(
+      (shipsCached ??= Object.freeze(
         company.shipIds.flatMap((id) => {
           const ship = world.ships.get(id);
           return ship ? [snapshot(ship)] : [];
         }),
-      ),
+      )),
     settlements: () =>
       snapshot(
         (settlementsSorted ??= sortedIds(world.settlements).map((id) =>
@@ -84,12 +86,12 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
       ),
     settlement: (id) => snapshot(world.settlements.get(id)),
     openContracts: () =>
-      Object.freeze(
+      (openContractsCached ??= Object.freeze(
         sortedIds(world.contracts)
           .map((id) => world.contracts.get(id)!)
           .filter((x) => x.status === 'open')
           .map(snapshot),
-      ),
+      )),
     contract: (id) => snapshot(world.contracts.get(id)),
     shipClass: (id) => {
       const cls = world.shipClasses.get(id);

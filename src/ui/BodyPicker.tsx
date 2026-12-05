@@ -5,12 +5,13 @@ import { focusBody } from '../state/actions.ts';
 import { useViewStore } from '../state/viewStore.ts';
 
 function Item({ def, depth }: { def: BodyDefinition; depth: number }) {
-  const focusId = useViewStore((s) => s.focusId);
+  const active = useViewStore((s) => s.focusId === def.id);
   return (
     <li>
       <button
         type="button"
-        className={`picker__item ${focusId === def.id ? 'active' : ''}`}
+        className={`picker__item ${active ? 'active' : ''}`}
+        aria-current={active ? 'true' : undefined}
         style={{ paddingLeft: `${0.6 + depth * 0.9}rem` }}
         onClick={() => focusBody(def.id)}
       >
