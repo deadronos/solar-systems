@@ -5,21 +5,21 @@ export const MU_SUN_KM3_S2 = 1.327_124_400_18e11;
 
 /** Stumpff functions C(z), S(z) for universal-variable formulations. */
 export function stumpffC(z: number): number {
-  if (z > 1e-8) return (1 - Math.cos(Math.sqrt(z))) / z;
-  if (z < -1e-8) return (Math.cosh(Math.sqrt(-z)) - 1) / -z;
-  return 0.5 - z / 24;
+  if (z > 1e-2) return (1 - Math.cos(Math.sqrt(z))) / z;
+  if (z < -1e-2) return (Math.cosh(Math.sqrt(-z)) - 1) / -z;
+  return 0.5 - z * (1 / 24 - z * (1 / 720 - z * (1 / 40_320 - z / 3_628_800)));
 }
 
 export function stumpffS(z: number): number {
-  if (z > 1e-8) {
+  if (z > 1e-2) {
     const s = Math.sqrt(z);
     return (s - Math.sin(s)) / (s * s * s);
   }
-  if (z < -1e-8) {
+  if (z < -1e-2) {
     const s = Math.sqrt(-z);
     return (Math.sinh(s) - s) / (s * s * s);
   }
-  return 1 / 6 - z / 120;
+  return 1 / 6 - z * (1 / 120 - z * (1 / 5_040 - z * (1 / 362_880 - z / 39_916_800)));
 }
 
 /**
@@ -33,6 +33,12 @@ export function propagateUniversal(
   mu: number,
   outR: Vec3,
 ): Vec3 {
+  if (dtSeconds === 0) {
+    outR.x = r0.x;
+    outR.y = r0.y;
+    outR.z = r0.z;
+    return outR;
+  }
   const r0m = Math.hypot(r0.x, r0.y, r0.z);
   const v0m2 = v0.x * v0.x + v0.y * v0.y + v0.z * v0.z;
   const vr0 = (r0.x * v0.x + r0.y * v0.y + r0.z * v0.z) / r0m;

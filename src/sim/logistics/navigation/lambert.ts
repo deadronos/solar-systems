@@ -3,6 +3,8 @@ import type { Ephemeris } from '../../world/ephemeris.ts';
 
 const MIN_ANGLE_FROM_SINGULAR = 0.5 * (Math.PI / 180);
 const Z_MAX = 4 * Math.PI * Math.PI - 1e-6;
+/** Lower bound above float64 cosh/sinh overflow (-710.48² ≈ -504,782). */
+const Z_MIN = -500_000;
 /** Reject solutions with absurd speeds (numerical blow-ups near singular geometry). */
 const MAX_SPEED_KM_S = 100_000;
 
@@ -10,17 +12,17 @@ const MAX_SPEED_KM_S = 100_000;
 let stC = 0;
 let stS = 0;
 function stumpff(z: number): void {
-  if (z > 1e-8) {
+  if (z > 1e-2) {
     const s = Math.sqrt(z);
     stC = (1 - Math.cos(s)) / z;
     stS = (s - Math.sin(s)) / (s * s * s);
-  } else if (z < -1e-8) {
+  } else if (z < -1e-2) {
     const s = Math.sqrt(-z);
     stC = (Math.cosh(s) - 1) / -z;
     stS = (Math.sinh(s) - s) / (s * s * s);
   } else {
-    stC = 0.5 - z / 24;
-    stS = 1 / 6 - z / 120;
+    stC = 0.5 - z * (1 / 24 - z * (1 / 720 - z * (1 / 40_320 - z / 3_628_800)));
+    stS = 1 / 6 - z * (1 / 120 - z * (1 / 5_040 - z * (1 / 362_880 - z / 39_916_800)));
   }
 }
 
@@ -70,7 +72,7 @@ export function solveLambert(
   };
   /** dF/dz at the z last passed to F (requires y > 0). */
   const dF = (z: number): number => {
-    if (Math.abs(z) < 1e-8) {
+    if (Math.abs(z) < 1e-5) {
       return (Math.SQRT2 / 40) * y ** 1.5 + (A / 8) * (Math.sqrt(y) + A * Math.sqrt(1 / (2 * y)));
     }
     return (
@@ -82,8 +84,11 @@ export function solveLambert(
   // Bracket: a low bound with F ≤ 0 and the single-revolution limit with F > 0.
   let lo = -4 * Math.PI * Math.PI;
   let fLo = F(lo);
-  for (let k = 0; k < 40 && fLo > 0; k++) fLo = F((lo *= 2));
-  if (fLo > 0) return null;
+  for (let k = 0; k < 40 && fLo > 0 && lo > Z_MIN; k++) {
+    lo = Math.max(Z_MIN, lo * 2);
+    fLo = F(lo);
+  }
+  if (!(fLo <= 0)) return null;
   let hi = Z_MAX;
   if (!(F(hi) > 0)) return null;
 
@@ -98,7 +103,7 @@ export function solveLambert(
     z = next;
     f = F(z);
   }
-  if (!(y > 0)) return null;
+  if (!(y > 0) || !Number.isFinite(f) || Math.abs(f) > Math.max(tol, 1e-6 * sqrtMuT)) return null;
   const yz = y;
   const f1 = 1 - yz / r1m;
   const g = A * Math.sqrt(yz / mu);
@@ -108,6 +113,7 @@ export function solveLambert(
   const v2 = vec3((gdot * r2.x - r1.x) / g, (gdot * r2.y - r1.y) / g, (gdot * r2.z - r1.z) / g);
   if (![v1.x, v1.y, v1.z, v2.x, v2.y, v2.z].every(Number.isFinite)) return null;
   if (Math.hypot(v1.x, v1.y, v1.z) > MAX_SPEED_KM_S) return null;
+  if (Math.hypot(v2.x, v2.y, v2.z) > MAX_SPEED_KM_S) return null;
   return { v1, v2 };
 }
 
