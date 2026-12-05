@@ -22,6 +22,7 @@ import {
   relativeToScene,
   UNITS_PER_KM,
 } from '../coords.ts';
+import { placeLabel } from '../labelPlacement.ts';
 import { useRenderFrame, useSimulation } from '../SimulationContext.tsx';
 import { earthNightTexture, glowTexture, ringTexture, surfaceTexture } from '../textures.ts';
 import {
@@ -39,7 +40,6 @@ const tmpMeridian = new Vector3();
 const tmpThird = new Vector3();
 const tmpBasis = new Matrix4();
 const tmpParent = new Vector3();
-const tmpNdc = new Vector3();
 const tmpLocal = new Vector3();
 const tmpInverse = new Quaternion();
 const GALILEAN_MOON_IDS = new Set(['io', 'europa', 'ganymede', 'callisto']);
@@ -165,20 +165,11 @@ export function Body({ def }: { def: BodyDefinition }) {
     const el = frame.labels.get(def.id);
     if (el) {
       let visible = useViewStore.getState().layers.labels;
-      tmpNdc.copy(g.position).project(camera);
-      if (visible) visible = tmpNdc.z < 1 && Math.abs(tmpNdc.x) < 1.2 && Math.abs(tmpNdc.y) < 1.2;
       if (visible && def.parentId && def.parentId !== 'sun') {
         relativeToScene(eph.position(def.parentId), frame.origin, tmpParent);
         visible = tmpParent.distanceTo(g.position) * ppu > LABEL_MIN_SEPARATION_PX;
       }
-      if (visible) {
-        const x = (tmpNdc.x * 0.5 + 0.5) * size.width;
-        const y = (-tmpNdc.y * 0.5 + 0.5) * size.height;
-        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-        el.style.visibility = 'visible';
-      } else {
-        el.style.visibility = 'hidden';
-      }
+      placeLabel(el, g.position, camera, size, visible);
     }
   }, PRIORITY_SCENE);
 

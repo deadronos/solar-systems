@@ -103,7 +103,9 @@ test('WebGL renders startup and a focused body without shader errors', async ({ 
   await page.goto('/');
   const canvas = page.locator('canvas');
   await expect(canvas).toBeVisible();
-  expect(await canvas.evaluate((node) => !!node.getContext('webgl2'))).toBe(true);
+  expect(await canvas.evaluate((node) => !!(node as HTMLCanvasElement).getContext('webgl2'))).toBe(
+    true,
+  );
   const renderedFrames = () =>
     page.evaluate(
       () =>
