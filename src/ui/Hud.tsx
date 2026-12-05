@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSimulation } from '../render/index.ts';
 import { useSelectionStore } from '../state/selectionStore.ts';
+import { useViewStore } from '../state/viewStore.ts';
 import { BodyPicker } from './BodyPicker.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { InfoPanel } from './InfoPanel.tsx';
@@ -101,12 +102,15 @@ export function Hud() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel | null>(null);
   const economy = useSimulation().logistics !== null;
   const selected = useSelectionStore((s) => s.selected);
+  const focusId = useViewStore((s) => s.focusId);
   const selectedKey = selected ? `${selected.kind}:${selected.id}` : '';
   return (
     <div className={`hud ${economy ? 'hud--economy' : ''}`}>
       {economy && (
         <div className="hud__top">
-          <TopBar />
+          <ErrorBoundary label="top bar">
+            <TopBar />
+          </ErrorBoundary>
         </div>
       )}
       {economy && (
@@ -142,7 +146,9 @@ export function Hud() {
               <Inspector />
             </ErrorBoundary>
           ) : (
-            <InfoPanel />
+            <ErrorBoundary label="info panel" resetKey={focusId}>
+              <InfoPanel />
+            </ErrorBoundary>
           )}
         </div>
         <div
@@ -150,12 +156,16 @@ export function Hud() {
           id={`${panelId}-layers`}
           data-mobile-open={mobilePanel === 'layers'}
         >
-          <LayerToggles />
+          <ErrorBoundary label="layer toggles">
+            <LayerToggles />
+          </ErrorBoundary>
         </div>
       </div>
       <div className="hud__bottom">
         <div className="hud__controls-row">
-          <TimeControls />
+          <ErrorBoundary label="time controls">
+            <TimeControls />
+          </ErrorBoundary>
           <ShortcutHelp economy={economy} />
         </div>
         {economy && (

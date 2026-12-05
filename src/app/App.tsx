@@ -7,6 +7,7 @@ import {
 } from '../render/index.ts';
 import { DEFAULT_SCENARIO, withFleetSize } from '../sim/logistics/index.ts';
 import { Simulation } from '../sim/index.ts';
+import { ErrorBoundary } from '../ui/ErrorBoundary.tsx';
 import { Hud } from '../ui/Hud.tsx';
 
 export function App() {
@@ -24,9 +25,11 @@ export function App() {
   return (
     <SimulationProvider sim={sim}>
       <div className="app">
-        <SolarSystemScene />
-        <LabelOverlay />
-        <LogisticsOverlay />
+        <ErrorBoundary label="3D view">
+          <SolarSystemScene />
+          <LabelOverlay />
+          <LogisticsOverlay />
+        </ErrorBoundary>
         <Hud />
       </div>
     </SimulationProvider>
