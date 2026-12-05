@@ -53,12 +53,14 @@ export function torchDistance(
   vMax: number,
 ): number {
   const tAcc = Math.min(total / 2, vMax / a);
-  const dAcc = 0.5 * a * tAcc * tAcc;
-  if (t <= tAcc) return 0.5 * a * t * t;
   const tCoastEnd = total - tAcc;
-  if (t <= tCoastEnd) return dAcc + a * tAcc * (t - tAcc);
+  const dAcc = 0.5 * a * tAcc * tAcc;
+  const dProfile = 2 * dAcc + a * tAcc * (tCoastEnd - tAcc);
+  const scale = dProfile > 0 ? d / dProfile : 1;
+  if (t <= tAcc) return 0.5 * a * t * t * scale;
+  if (t <= tCoastEnd) return (dAcc + a * tAcc * (t - tAcc)) * scale;
   const td = total - t;
-  return d - 0.5 * a * td * td;
+  return d - 0.5 * a * td * td * scale;
 }
 
 /** Heliocentric ship position (km, ecliptic) at `jd`, clamped to the plan's time span. */

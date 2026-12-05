@@ -5,7 +5,7 @@ import { Ephemeris } from '../../world/ephemeris.ts';
 import { START_JD } from '../core/time.ts';
 import { LogisticsWorld } from '../core/world.ts';
 import { DEFAULT_SCENARIO } from '../data/scenario.ts';
-import { evaluatePlan } from './plan.ts';
+import { evaluatePlan, torchDistance } from './plan.ts';
 import { AU_KM } from '../../constants.ts';
 import {
   estimateTrip,
@@ -388,6 +388,23 @@ describe('planner', () => {
       const empty = c.estimateCached(ntr, site('gateway'), site('mars-colony'), START_JD, 0);
       expect(b).toBe(a);
       expect(a).not.toBe(empty);
+    });
+
+    it('keeps torchDistance continuous at the midpoint even when chord length shifts slightly', () => {
+      const total = 100_000;
+      const a = 0.001;
+      const d = 0.25 * a * total * total + 2_500; // shifted slightly from exact 0.25 * a * T^2
+      const left = torchDistance(total / 2 - 1e-6, total, d, a, 1e9);
+      const right = torchDistance(total / 2 + 1e-6, total, d, a, 1e9);
+      expect(Math.abs(right - left)).toBeLessThan(1e-3);
+      expect(torchDistance(0, total, d, a, 1e9)).toBe(0);
+      expect(torchDistance(total, total, d, a, 1e9)).toBeCloseTo(d, 6);
+    });
+
+    it('does not charge an aerobraking fee on orbital arrivals for tier 5 jump ships', () => {
+      const jump = cls('jump-clipper');
+      const est = estimateTrip(jump, site('ceres-colony'), site('gateway'), START_JD, ctx)!;
+      expect(est.deltaVKmS).toBeCloseTo(ctx.surfaceDv(site('ceres-colony')), 6);
     });
   });
 });
