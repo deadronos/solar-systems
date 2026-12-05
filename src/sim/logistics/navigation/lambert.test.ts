@@ -97,6 +97,27 @@ describe('solveLambert vs the original bracket-scan solver', () => {
     }
     expect(solved).toBeGreaterThan(3_000);
   });
+
+  it('handles near-parabolic transfers accurately and rejects extreme hyperbolic overflow', () => {
+    const r1 = vec3(AU_KM, 0, 0);
+    const r2 = vec3(0, AU_KM, 0);
+    // Parabolic TOF for 90° transfer at 1 AU is ~77.7 days; test right near z ≈ 0.
+    const parabolic = solveLambert(r1, r2, 77.7 * DAY, MU_SUN_KM3_S2);
+    expect(parabolic).not.toBeNull();
+    const landed = propagateUniversal(r1, parabolic!.v1, 77.7 * DAY, MU_SUN_KM3_S2, vec3());
+    expect(distance(landed, r2) / AU_KM).toBeLessThan(1e-6);
+
+    // Impossibly short TOF (1 second across 1 AU) must return null rather than overflowing cosh.
+    expect(solveLambert(r1, r2, 1, MU_SUN_KM3_S2)).toBeNull();
+  });
+
+  it('returns exact r0 from propagateUniversal at dtSeconds === 0 on a hyperbolic orbit', () => {
+    const r0 = vec3(AU_KM, 0, 0);
+    // Escape velocity at 1 AU is ~42.1 km/s; 60 km/s is strongly hyperbolic (alpha < 0).
+    const v0 = vec3(0, 60, 0);
+    const out = propagateUniversal(r0, v0, 0, MU_SUN_KM3_S2, vec3());
+    expect(out).toEqual(r0);
+  });
 });
 
 describe('Ephemeris.helioStateAt', () => {
