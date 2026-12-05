@@ -58,7 +58,7 @@ export class PorkchopCache {
   cells(fromBody: string, toBody: string, earliestJd: number): Cell[] {
     const key = `${fromBody}>${toBody}`;
     const g = this.#grids.get(key);
-    if (g && earliestJd - g.start <= GRID_REFRESH_DAYS) return g.cells;
+    if (g && earliestJd >= g.start && earliestJd - g.start <= GRID_REFRESH_DAYS) return g.cells;
     const start = Math.floor(earliestJd);
     const cells = this.#build(fromBody, toBody, start);
     this.#grids.set(key, { start, cells });
@@ -425,7 +425,11 @@ function solveTrip(
   const local = ctx.helioBody(fromBody) === ctx.helioBody(toBody);
   // Arrivals at a body with an atmosphere (from another planet, or from a moon down to its
   // planet) aerobrake: one small burn replaces the capture burn and the powered descent (#20).
-  const aero = ctx.aerobrakes(toBody) && (!local || toBody === ctx.helioBody(toBody));
+  // Tiers 3–5 pay no well capture burn, so only surface landings aerobrake for them.
+  const aero =
+    ctx.aerobrakes(toBody) &&
+    (!local || toBody === ctx.helioBody(toBody)) &&
+    (cls.tier <= 2 || to.site.kind === 'surface');
   const descentDv = aero ? ctx.balance.aerobrakeKmS : ctx.surfaceDv(to);
   const ascentDays = from.site.kind === 'surface' ? ctx.balance.surfaceLegDays : 0;
   const descentDays = to.site.kind === 'surface' ? ctx.balance.surfaceLegDays : 0;
@@ -672,14 +676,26 @@ function localTransfer(
     end.y = r2 * Math.sin(ang);
     end.z = 0;
   }
+  let legT1 = t1;
   let sol = solveLambert(start, end, tofDays * DAY, mu);
-  if (!sol) sol = solveLambert(start, end, tofDays * 1.05 * DAY, mu);
+  if (!sol) {
+    legT1 = t0 + tofDays * 1.05;
+    const retryEnd =
+      toBody === helio
+        ? end
+        : sub(
+            vec3(),
+            ctx.eph.positionAt(toBody, legT1, vec3()),
+            ctx.eph.positionAt(helio, legT1, vec3()),
+          );
+    sol = solveLambert(start, retryEnd, (legT1 - t0) * DAY, mu);
+  }
   if (!sol) return null;
   return {
-    t1,
+    t1: legT1,
     dvDep,
     dvArr,
-    leg: { kind: 'conic', t0, t1, r0: start, v0: sol.v1, mu, centralBodyId: helio },
+    leg: { kind: 'conic', t0, t1: legT1, r0: start, v0: sol.v1, mu, centralBodyId: helio },
   };
 }
 
