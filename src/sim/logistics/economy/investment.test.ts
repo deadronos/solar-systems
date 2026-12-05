@@ -232,4 +232,34 @@ describe('maintenance and the life-support reserve', () => {
       expect(e.stock).toBeLessThanOrEqual(limit);
     });
   });
+
+  it('expands upstream harvest_ice for urgent food -> water -> ice even with zero idle workers', () => {
+    const w = createWorld(
+      scenario(
+        colony({
+          population: 12_000,
+          deposits: ['mine_ore', 'harvest_ice'],
+          facilities: [
+            { recipeId: 'harvest_ice', maxRatePerDay: 10 },
+            { recipeId: 'melt_ice', maxRatePerDay: 10 },
+            { recipeId: 'grow_food', maxRatePerDay: 12 },
+            { recipeId: 'mine_ore', maxRatePerDay: 20_000 },
+          ],
+        }),
+      ),
+      eph,
+    );
+    const log = record(w);
+    const s = w.settlements.get('col')!;
+    w.addPhase('ore buyer', () => {
+      recordOfftake(w, s, 'ore', s.market.ore.stock);
+      s.market.ore.stock = 0;
+    });
+    w.advanceTo(START_JD + 3 * C.industry.reviewDays + 1);
+    expect(s.idleWorkers ?? 0).toBeLessThan(1);
+    const started = log.find(
+      (e) => e.type === 'InvestmentDecision' && e.recipeId === 'harvest_ice',
+    );
+    expect(started).toBeDefined();
+  });
 });
