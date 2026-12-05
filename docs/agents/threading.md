@@ -8,12 +8,12 @@ Where the economy runs and how the main thread sees it. Read this before changin
 
 ## Where work runs
 
-| Work                                          | Where                        | Why                                            |
-| --------------------------------------------- | ---------------------------- | ---------------------------------------------- |
-| Economy (AI, planning, markets)               | Web Worker                   | Heavy, branchy, deterministic float64          |
-| Belt particles (~30k Kepler solves per frame) | GPU vertex shader            | Independent, presentation only                 |
-| Ship trajectory dimming                       | GPU (two uniforms per frame) | Uploaded once per plan                         |
-| Ephemeris (~45 bodies), labels, camera        | Main thread                  | Tiny, needed on the CPU for labels and picking |
+| Work                                          | Where                             | Why                                            |
+| --------------------------------------------- | --------------------------------- | ---------------------------------------------- |
+| Economy (AI, planning, markets)               | Web Worker                        | Heavy, branchy, deterministic float64          |
+| Belt particles (~30k Kepler solves per frame) | GPU vertex shader                 | Independent, presentation only                 |
+| Ship trajectory dimming                       | GPU (batched `DataTexture` slots) | Uploaded once per plan                         |
+| Ephemeris (~45 bodies), labels, camera        | Main thread                       | Tiny, needed on the CPU for labels and picking |
 
 ## Backends (`EconomyBackend`)
 

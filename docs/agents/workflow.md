@@ -24,6 +24,9 @@ pnpm dev            # Vite dev server (the desktop preview uses port 5179, see .
 pnpm check          # typecheck + lint + format:check + test + test:perf — must pass before "done"
 pnpm test           # vitest run, all but the perf guard (~50 s; the 20-year soaks are slow)
 pnpm test:perf      # the ≥ 1,000 ticks/s guard, alone
+pnpm test:browser   # Playwright Chromium smoke tests in e2e/
+pnpm bench:economy  # mature and large-fleet tick benchmarks
+pnpm bench:payload  # worker delta payload size benchmark
 pnpm vitest run src/sim/logistics/economy   # one folder or file
 pnpm format         # apply oxfmt (run before committing; check fails on unformatted files)
 pnpm lint:fix       # oxlint autofixes
@@ -48,8 +51,8 @@ into tests instead (see [testing.md](testing.md)).
   `fix(economy): …`, `perf(economy): …`, `feat(render): …`, `test: …`, `chore(release): vX.Y.Z`.
   Put `Closes #N` in the body for issues the change fixes.
 - PRs are merged with merge commits ("Merge pull request #N …").
-- **CI:** `.github/workflows/ci.yml` runs `pnpm check` and `pnpm build` on pushes to
-  `main` and on pull requests. Run `pnpm check` locally before opening or merging a PR.
+- **CI:** `.github/workflows/ci.yml` runs `pnpm check`, `pnpm build`, and `pnpm test:browser` on
+  pushes to `main` and on pull requests. Run `pnpm check` locally before opening or merging a PR.
 - **Release:** `pnpm release [patch|minor|major]` on a clean, up-to-date `main`. It runs
   `pnpm check`, bumps the version, tags and pushes, and the tag triggers the deploy.
 
