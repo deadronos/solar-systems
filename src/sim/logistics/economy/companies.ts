@@ -105,7 +105,7 @@ export function spawnEntrant(world: LogisticsWorld, eventJd: number): Company {
     shipIds: [],
     status: 'active',
     distressSinceJd: null,
-    foundedJd: world.jd,
+    foundedJd: eventJd,
     stats: { revenue: 0, costs: 0, tradesCompleted: 0, contractsCompleted: 0 },
   };
   world.companies.set(company.id, company);

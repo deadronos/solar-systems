@@ -83,6 +83,9 @@ export class StatsRecorder {
         case 'ShipDeparted':
           if (e.fromSiteId) this.#lastDeparture.set(e.shipId, e.fromSiteId);
           break;
+        case 'ShipRemoved':
+          this.#lastDeparture.delete(e.shipId);
+          break;
         case 'CargoSold':
         case 'ContractCompleted': {
           this.#todayVolume += e.qty;
@@ -128,9 +131,11 @@ export class StatsRecorder {
       }
     }
     this.#window.push(this.#todayVolume);
-    this.tradeVolume365 += this.#todayVolume;
     this.#todayVolume = 0;
-    if (this.#window.length > 365) this.tradeVolume365 -= this.#window.shift()!;
+    if (this.#window.length > 365) this.#window.shift();
+    let total = 0;
+    for (const v of this.#window) total += v;
+    this.tradeVolume365 = total;
     this.#push('tradeVolumeT', 'global', jd, this.tradeVolume365);
     const decay = Math.exp(-1 / FLOW_DECAY_DAYS);
     for (const [k, v] of this.flows) {

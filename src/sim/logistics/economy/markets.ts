@@ -334,7 +334,10 @@ export function updateMarket(s: Settlement, world: LogisticsWorld, dtDays: numbe
  * and nominal output, so prices are sensible from the first tick.
  */
 export function initMarketRates(s: Settlement, world: LogisticsWorld): void {
-  if (s.isDeepMarket) return;
+  if (s.isDeepMarket) {
+    for (const g of GOOD_IDS) s.market[g].consumptionPerDay = 1;
+    return;
+  }
   const c = world.constants.markets;
   for (const tier of Object.values(world.constants.population.needsPerCapitaPerDay)) {
     for (const [good, perCapita] of Object.entries(tier) as [
