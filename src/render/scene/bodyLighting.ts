@@ -174,7 +174,7 @@ export function createAtmosphereMaterial(style: AtmosphereStyle, lighting: Light
       void main() {
         #include <logdepthbuf_fragment>
         float cosine = max(0.0, dot(normalize(vViewNormal), normalize(vViewPosition)));
-        float rim = pow(1.0 - cosine, 5.0) * smoothstep(0.0, 0.17, cosine);
+        float rim = pow(max(1.0 - cosine, 1e-6), 5.0) * smoothstep(0.0, 0.17, cosine);
         vec3 normal = normalize(vLocalNormal / vec3(1.0, uPolar, 1.0));
         float day = smoothstep(-0.28, 0.38, dot(normal, uSun));
         gl_FragColor = vec4(uColor, uStrength * rim * day);

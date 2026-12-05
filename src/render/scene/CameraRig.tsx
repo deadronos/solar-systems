@@ -81,6 +81,7 @@ export function CameraRig() {
     a.t = Math.min(1, a.t + dt / TRANSITION_SECONDS);
     const d = Math.exp(Math.log(a.from) + (Math.log(a.to) - Math.log(a.from)) * ease(a.t));
     camera.position.setLength(d);
+    camera.updateMatrixWorld();
     if (a.t >= 1) {
       if (c) c.minDistance = a.minDistance;
       anim.current = null;
