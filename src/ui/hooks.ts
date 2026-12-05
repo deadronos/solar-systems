@@ -10,10 +10,10 @@ export const useClockState = (clock: SimClock): ClockState =>
  * The sim advances every animation frame; the DOM doesn't need to.
  */
 export function usePolled<T>(read: () => T, hz = 10): T {
-  const [value, setValue] = useState(read);
+  const [, tick] = useState(0);
   useEffect(() => {
-    const id = window.setInterval(() => setValue(read()), 1000 / hz);
+    const id = window.setInterval(() => tick((n) => n + 1), 1000 / hz);
     return () => window.clearInterval(id);
-  }, [read, hz]);
-  return value;
+  }, [hz]);
+  return read();
 }
