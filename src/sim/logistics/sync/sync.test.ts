@@ -15,9 +15,10 @@ function fakeWorker() {
   const listeners = {
     message: [] as ((e: { data: FromEconomy }) => void)[],
     error: [] as ((e: { message?: string }) => void)[],
+    messageerror: [] as (() => void)[],
   };
   const port: EconomyPort & { fail(message: string): void } = {
-    addEventListener: ((type: 'message' | 'error', fn: never) => {
+    addEventListener: ((type: 'message' | 'error' | 'messageerror', fn: never) => {
       listeners[type].push(fn);
     }) as EconomyPort['addEventListener'],
     fail: (message) => listeners.error.forEach((fn) => fn({ message })),
@@ -165,6 +166,43 @@ describe('economy worker', () => {
     sim.step(0.25);
     expect(sim.clock.jd).toBe(expectedDay);
     expect(sim.clock.paused).toBe(true);
+  });
+  it('does not snap the clock backward when reducing speed while the worker lags', () => {
+    const fake = fakeWorker();
+    const sim = new Simulation({
+      scenario: DEFAULT_SCENARIO,
+      rate: 31_557_600, // 1 yr/s
+      economy: 'worker',
+      spawnWorker: () => fake.port,
+    });
+    // Advance clock well ahead of eco.jd without pumping the worker.
+    sim.step(0.1);
+    const aheadJd = sim.clock.jd;
+    expect(aheadJd - sim.logistics!.jd).toBeGreaterThan(2);
+
+    // Slow down to 1 day/s: clock must hold rather than snapping backward.
+    sim.clock.setRate(86_400);
+    sim.step(0.1);
+    expect(sim.clock.jd).toBeGreaterThanOrEqual(aheadJd);
+    sim.dispose();
+  });
+
+  it('does not respawn the worker when stepped after dispose', () => {
+    let spawns = 0;
+    const sim = new Simulation({
+      scenario: DEFAULT_SCENARIO,
+      rate: 86_400,
+      economy: 'worker',
+      spawnWorker: () => {
+        spawns++;
+        return fakeWorker().port;
+      },
+    });
+    sim.step(0.1);
+    expect(spawns).toBe(1);
+    sim.dispose();
+    sim.step(0.1);
+    expect(spawns).toBe(1);
   });
 });
 

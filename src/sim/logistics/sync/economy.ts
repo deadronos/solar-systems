@@ -100,6 +100,7 @@ export interface EconomyPort {
   postMessage(msg: ToEconomy): void;
   addEventListener(type: 'message', fn: (e: { data: FromEconomy }) => void): void;
   addEventListener(type: 'error', fn: (e: { message?: string }) => void): void;
+  addEventListener(type: 'messageerror', fn: () => void): void;
   terminate(): void;
 }
 
@@ -180,6 +181,7 @@ export class WorkerEconomy implements EconomyBackend {
   readonly #spawn: () => EconomyPort;
   readonly #init: ToEconomy;
   #port: EconomyPort | null = null;
+  #disposed = false;
   #pending: WorldDelta[] = [];
   #sentTarget = Number.NEGATIVE_INFINITY;
 
@@ -200,10 +202,10 @@ export class WorkerEconomy implements EconomyBackend {
   }
 
   advance(targetJd: number): void {
-    if (!this.failure && !this.#port) this.#start();
+    if (!this.#disposed && !this.failure && !this.#port) this.#start();
     for (const d of this.#pending) applyDelta(this.world, d);
     this.#pending.length = 0;
-    if (this.failure) return;
+    if (this.#disposed || this.failure) return;
     if (targetJd > this.#sentTarget && this.#port) {
       this.#sentTarget = targetJd;
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker, not a window
@@ -214,16 +216,24 @@ export class WorkerEconomy implements EconomyBackend {
   #start(): void {
     try {
       const port = this.#spawn();
+      this.#port = port;
       port.addEventListener('message', ({ data }) => {
+        if (port !== this.#port) return;
         if (data.type === 'delta') {
           this.#pending.push(data.delta);
           this.started = true;
         } else this.#fail(data.message);
       });
-      port.addEventListener('error', (e) => this.#fail(e.message || 'economy worker crashed'));
+      port.addEventListener('error', (e) => {
+        if (port !== this.#port) return;
+        this.#fail(e.message || 'economy worker crashed');
+      });
+      port.addEventListener('messageerror', () => {
+        if (port !== this.#port) return;
+        this.#fail('economy worker message error');
+      });
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker, not a window
       port.postMessage(this.#init);
-      this.#port = port;
     } catch (err) {
       this.#fail(err instanceof Error ? err.message : String(err));
     }
@@ -235,6 +245,9 @@ export class WorkerEconomy implements EconomyBackend {
   }
 
   dispose(): void {
+    // Only lock out respawns once a worker has actually started; React StrictMode runs
+    // cleanup before the first frame, when no worker has been spawned yet.
+    if (this.#port) this.#disposed = true;
     this.#port?.terminate();
     this.#port = null;
   }

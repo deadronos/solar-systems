@@ -122,6 +122,12 @@ export class Simulation {
     if (!eco?.failure) this.clock.tick(realDtSeconds);
     if (eco) {
       eco.advance(this.clock.jd);
+      if (eco.failure && !eco.started) {
+        console.warn(`Economy worker unavailable (${eco.failure}); running it on the main thread.`);
+        eco.dispose();
+        eco = this.#economy = this.#inlineEconomy();
+        eco.advance(this.clock.jd);
+      }
       this.economyError = eco.failure;
       if (eco.failure && eco.started) {
         this.clock.syncTo(eco.jd);
@@ -135,12 +141,12 @@ export class Simulation {
         eco.kind === 'worker'
           ? Math.max(MAX_LAG_DAYS, (Math.abs(this.clock.rate) * WORKER_LAG_SECONDS) / 86_400)
           : MAX_LAG_DAYS;
-      this.lagDays = Math.max(0, this.clock.jd - eco.jd);
-      if (this.lagDays > maxLag) {
-        // Hold the clock at the lag limit until the economy catches up.
-        this.clock.syncTo(eco.jd + maxLag);
-        this.lagDays = maxLag;
+      const ceiling = Math.max(before, eco.jd + maxLag);
+      if (this.clock.jd > ceiling) {
+        // Hold the clock at the lag limit without snapping backward when speed is reduced.
+        this.clock.syncTo(ceiling);
       }
+      this.lagDays = Math.max(0, this.clock.jd - eco.jd);
     }
     if (realDtSeconds > 0) {
       const rate = ((this.clock.jd - before) * 86_400) / Math.min(realDtSeconds, 0.25);
