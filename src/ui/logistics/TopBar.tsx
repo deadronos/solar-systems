@@ -108,15 +108,27 @@ export function TopBar() {
 function useKeyboardShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      if (
+        e.defaultPrevented ||
+        (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || e.target.closest('input, select, textarea')))
+      )
+        return;
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        if (navigateSelectionHistory(e.key === 'ArrowLeft' ? 'back' : 'forward'))
+          e.preventDefault();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const s = useSelectionStore.getState();
       if (e.key === 'Escape') s.select(null);
       else if ((e.key === 'f' || e.key === 'F') && s.selected) s.setFollow(!s.follow);
       else if (e.key === 'h' || e.key === 'H') resetOverview();
-      else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        if (navigateSelectionHistory(e.key === 'ArrowLeft' ? 'back' : 'forward'))
-          e.preventDefault();
-      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

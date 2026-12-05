@@ -33,6 +33,9 @@ export function TimeControls() {
     const onKey = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
         (e.target instanceof HTMLElement &&
           (e.target.isContentEditable ||
             e.target.closest('button, input, select, textarea, a[href]')))
@@ -43,8 +46,8 @@ export function TimeControls() {
         clock.togglePaused();
       } else if (e.key === ']' || e.key === '.') setIndex(index + 1);
       else if (e.key === '[' || e.key === ',') setIndex(index - 1);
-      else if (e.key === 'r' && !economy) clock.setRate(-clock.rate);
-      else if (e.key === 'n' && !economy) clock.resetToNow();
+      else if ((e.key === 'r' || e.key === 'R') && !economy) clock.setRate(-clock.rate);
+      else if ((e.key === 'n' || e.key === 'N') && !economy) clock.resetToNow();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

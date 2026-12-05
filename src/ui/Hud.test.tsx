@@ -185,4 +185,117 @@ describe('HUD overview hierarchy and shipment jump', () => {
       container.remove();
     }
   });
+
+  it('ignores OS/browser modifier combos and editable targets in TopBar and TimeControls', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    try {
+      act(() =>
+        root.render(
+          <SimulationProvider sim={sim}>
+            <Hud />
+          </SimulationProvider>,
+        ),
+      );
+
+      act(() => {
+        useSelectionStore.getState().select({ kind: 'body', id: 'earth' });
+        useSelectionStore.getState().select({ kind: 'body', id: 'mars' });
+        useViewStore.getState().setFocus('mars');
+      });
+
+      const initialRate = sim.clock.rate;
+      act(() => {
+        // Cmd+F / Ctrl+F should not toggle follow; Cmd+H / Ctrl+H should not reset overview.
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'f', metaKey: true, bubbles: true }),
+        );
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, bubbles: true }),
+        );
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'h', metaKey: true, bubbles: true }),
+        );
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'H', ctrlKey: true, bubbles: true }),
+        );
+        // Cmd+[ / Cmd+] should not change rate.
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: '[', metaKey: true, bubbles: true }),
+        );
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: ']', ctrlKey: true, bubbles: true }),
+        );
+      });
+
+      expect(useSelectionStore.getState().follow).toBe(false);
+      expect(useSelectionStore.getState().selected).toEqual({ kind: 'body', id: 'mars' });
+      expect(useViewStore.getState().focusId).toBe('mars');
+      expect(sim.clock.rate).toBe(initialRate);
+
+      // Alt+ArrowLeft navigates selection history back.
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true }),
+        );
+      });
+      expect(useSelectionStore.getState().selected).toEqual({ kind: 'body', id: 'earth' });
+
+      // Textarea and contentEditable targets are ignored.
+      const ta = container.appendChild(document.createElement('textarea'));
+      act(() => {
+        ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+        ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }));
+      });
+      expect(useSelectionStore.getState().follow).toBe(false);
+      expect(useSelectionStore.getState().selected).toEqual({ kind: 'body', id: 'earth' });
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it('ignores Ctrl/Cmd+R/N and accepts uppercase R/N in orrery mode', () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const sim = new Simulation();
+    const container = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(container);
+    try {
+      act(() =>
+        root.render(
+          <SimulationProvider sim={sim}>
+            <Hud />
+          </SimulationProvider>,
+        ),
+      );
+      const startRate = sim.clock.rate;
+      const startJd = sim.clock.jd;
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'r', ctrlKey: true, bubbles: true }),
+        );
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'n', metaKey: true, bubbles: true }),
+        );
+      });
+      expect(sim.clock.rate).toBe(startRate);
+      expect(sim.clock.jd).toBe(startJd);
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'R', bubbles: true }));
+      });
+      expect(sim.clock.rate).toBe(-startRate);
+
+      sim.clock.setJd(startJd + 100);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'N', bubbles: true }));
+      });
+      expect(sim.clock.jd).not.toBe(startJd + 100);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
 });
