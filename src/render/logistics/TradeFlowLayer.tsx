@@ -24,7 +24,8 @@ export function TradeFlowLayer() {
   const sim = useSimulation();
   const frame = useRenderFrame();
   const flows = useRef<Flow[]>([]);
-  const lastBuild = useRef(0);
+  const lastBuild = useRef(Number.NEGATIVE_INFINITY);
+  const lastFilter = useRef<string | null>(null);
   const lines = useMemo(() => {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(MAX_FLOWS * 6), 3));
@@ -57,9 +58,10 @@ export function TradeFlowLayer() {
     seg.visible = !!world?.stats && overlays.tradeFlows;
     if (!world?.stats || !seg.visible) return;
 
-    // Aggregate flows ~once a second.
-    if (state.clock.elapsedTime - lastBuild.current > 1) {
+    // Aggregate flows immediately on mount/filter change, then ~once a second.
+    if (companyFilter !== lastFilter.current || state.clock.elapsedTime - lastBuild.current > 1) {
       lastBuild.current = state.clock.elapsedTime;
+      lastFilter.current = companyFilter;
       const agg = new Map<string, Flow>();
       for (const [key, tonnes] of world.stats.flows) {
         const [route, companyId] = key.split('|') as [string, string];

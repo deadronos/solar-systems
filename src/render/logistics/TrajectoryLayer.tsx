@@ -265,6 +265,11 @@ function update(b: Batch, group: Group, sim: Simulation, origin: Vec3, now: numb
       b.free.push(slot.index);
       continue;
     }
+    if (slot.key === '') {
+      // Cleared by grow() mid-pass; hide for this frame until the next pass re-uploads it.
+      t[row1 + 3] = 0;
+      continue;
+    }
     relativeToScene(slot.anchor, origin, anchorScene);
     const row0 = slot.index * 4;
     t[row0] = anchorScene.x;

@@ -69,7 +69,7 @@ function createOrbitLine(color: string, opacity: number): Line2 {
       .replace(
         'float alpha = opacity;',
         `float trail = fract( uBodyPhase - vPhase );
-float alpha = opacity * uFade * mix( 1.0, ${AHEAD_OPACITY.toFixed(3)}, pow( trail, 0.8 ) );`,
+float alpha = opacity * uFade * mix( 1.0, ${AHEAD_OPACITY.toFixed(3)}, pow( max( trail, 1e-6 ), 0.8 ) );`,
       );
   };
   material.customProgramCacheKey = () => 'orbit-trail';
@@ -142,7 +142,6 @@ export function OrbitPath({ def, color }: { def: BodyDefinition; color: string }
         }
       }
       attr.data.needsUpdate = true;
-      l.geometry.computeBoundingSphere();
     }
   }, PRIORITY_SCENE);
 
