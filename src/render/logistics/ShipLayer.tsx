@@ -70,6 +70,45 @@ function createShipPoints(capacity: number): Points {
   return points;
 }
 
+function disposeShipPoints(points: Points): void {
+  points.geometry.dispose();
+  (points.material as PointsMaterial).dispose();
+}
+
+export interface ShipBatch {
+  points: Points;
+  ids: string[];
+}
+
+/** Lazily create or grow the live ship batch, disposing any replaced GPU buffers. */
+export function ensureShipBatch(
+  current: ShipBatch | null,
+  group: Group,
+  neededCapacity: number,
+): ShipBatch {
+  if (!current) {
+    const created: ShipBatch = { points: createShipPoints(INITIAL_CAPACITY), ids: [] };
+    group.add(created.points);
+    return created;
+  }
+  if (neededCapacity > capacityOf(current.points)) {
+    const old = current.points;
+    current.points = createShipPoints(2 ** Math.ceil(Math.log2(neededCapacity)));
+    group.remove(old);
+    group.add(current.points);
+    disposeShipPoints(old);
+  }
+  return current;
+}
+
+/** Remove and dispose the live ship batch on unmount. */
+export function disposeShipBatch(current: ShipBatch | null): null {
+  if (!current) return null;
+  current.points.removeFromParent();
+  disposeShipPoints(current.points);
+  return null;
+}
+
 /**
  * All ship markers as one draw call. Each frame writes the visible ships' scene positions
  * and company colours; picking projects the same positions on the CPU. Only the selected and
@@ -83,19 +122,14 @@ export function ShipLayer() {
   const gl = useThree((s) => s.gl);
   const group = useRef<Group>(null);
   /** The live batch, and which ship each drawn point is. */
-  const batch = useRef({ points: createShipPoints(INITIAL_CAPACITY), ids: [] as string[] });
+  const batch = useRef<ShipBatch | null>(null);
 
-  useEffect(() => {
-    const g = group.current;
-    const b = batch.current;
-    g?.add(b.points);
-    return () => {
-      // The batch may have grown since mount: dispose whichever one is live.
-      g?.remove(b.points);
-      b.points.geometry.dispose();
-      (b.points.material as PointsMaterial).dispose();
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      batch.current = disposeShipBatch(batch.current);
+    },
+    [],
+  );
 
   // Picking: pointer events on the canvas, ahead of R3F's own handlers on its wrapper.
   useEffect(() => {
@@ -103,6 +137,7 @@ export function ShipLayer() {
     let down: { x: number; y: number } | null = null;
     const pick = (e: MouseEvent): string | null => {
       const b = batch.current;
+      if (!b) return null;
       const rect = canvas.getBoundingClientRect();
       const pos = b.points.geometry.attributes.position as BufferAttribute;
       const i = pickNearest(
@@ -156,8 +191,10 @@ export function ShipLayer() {
 
   useFrame(() => {
     const world = sim.logistics;
-    const b = batch.current;
-    if (!world) return;
+    const g = group.current;
+    if (!world || !g) return;
+    const b = ensureShipBatch(batch.current, g, world.ships.size);
+    batch.current = b;
     const { companyFilter, overlays, selected, hoveredShip } = useSelectionStore.getState();
     const selectedShip = selected?.kind === 'ship' ? selected.id : null;
     const selectedEl = selectedShip ? frame.labels.get(shipLabelKey(selectedShip)) : undefined;
@@ -165,15 +202,6 @@ export function ShipLayer() {
     let placedSelected = false;
     let placedHovered = false;
 
-    if (world.ships.size > capacityOf(b.points)) {
-      // Grow: a fresh batch twice the size (old buffers are disposed).
-      const old = b.points;
-      b.points = createShipPoints(2 ** Math.ceil(Math.log2(world.ships.size)));
-      group.current?.remove(old);
-      group.current?.add(b.points);
-      old.geometry.dispose();
-      (old.material as PointsMaterial).dispose();
-    }
     const pos = b.points.geometry.attributes.position as BufferAttribute;
     const col = b.points.geometry.attributes.color as BufferAttribute;
     const pa = pos.array as Float32Array;
