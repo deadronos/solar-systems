@@ -245,7 +245,9 @@ export class WorkerEconomy implements EconomyBackend {
   }
 
   dispose(): void {
-    this.#disposed = true;
+    // Only lock out respawns once a worker has actually started; React StrictMode runs
+    // cleanup before the first frame, when no worker has been spawned yet.
+    if (this.#port) this.#disposed = true;
     this.#port?.terminate();
     this.#port = null;
   }
