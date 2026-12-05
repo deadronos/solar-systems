@@ -388,4 +388,39 @@ describe('contracts', () => {
     s.market.water.consumptionPerDay = 4 * people;
     expect(lifeSupportShare(w, s, 'water')).toBeCloseTo(0.25, 6);
   });
+
+  it('posts an affordable freight contract even when budget is below delivery unitReward', () => {
+    const farm = colony({
+      id: 'farm',
+      name: 'Farm',
+      site: { bodyId: 'phobos', kind: 'surface' },
+      population: 100,
+      facilities: [{ recipeId: 'grow_food', maxRatePerDay: 50 }],
+      initialStock: { water: 1e6, oxygen: 1e5, food: 50_000 },
+    });
+    const buyer = colony({
+      site: { bodyId: 'mars', kind: 'orbit' },
+      population: 10_000,
+      treasury: 400_000,
+    });
+    const w = starve(
+      createWorld(
+        {
+          ...scenario([earth, buyer, farm]),
+          constants: {
+            ...DEFAULT_SCENARIO.constants,
+            contracts: { ...DEFAULT_SCENARIO.constants.contracts, contractPremium: 100 },
+            ships: { ...DEFAULT_SCENARIO.constants.ships, dockingFee: 0 },
+          },
+        },
+        eph,
+      ),
+    );
+    const col = w.settlements.get('col')!;
+    w.advanceTo(START_JD + 1);
+    const freight = open(w, 'food').find((c) => c.kind === 'freight' && c.settlementId === 'col');
+    expect(freight).toBeDefined();
+    expect(freight!.qty).toBeGreaterThanOrEqual(1);
+    expect(freight!.escrowCost + freight!.reward).toBeLessThanOrEqual(col.treasury + 1e-6);
+  });
 });
