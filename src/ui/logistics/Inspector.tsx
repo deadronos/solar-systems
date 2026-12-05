@@ -1,7 +1,7 @@
 import { navigateSelectionHistory } from '../../state/actions.ts';
 import { useSelectionStore } from '../../state/selectionStore.ts';
 import { InfoPanel } from '../InfoPanel.tsx';
-import { useWorld } from './common.tsx';
+import { useTick, useWorld } from './common.tsx';
 import { CompanyInspector } from './inspectors/CompanyInspector.tsx';
 import { ContractInspector } from './inspectors/ContractInspector.tsx';
 import { SettlementInspector } from './inspectors/SettlementInspector.tsx';
@@ -9,6 +9,7 @@ import { ShipInspector } from './inspectors/ShipInspector.tsx';
 
 /** Right-hand inspector: shows whatever is selected, with back/forward and follow controls. */
 export function Inspector() {
+  useTick(2);
   const world = useWorld();
   const selected = useSelectionStore((s) => s.selected);
   const history = useSelectionStore((s) => s.history);
@@ -34,6 +35,7 @@ export function Inspector() {
           disabled={history.length === 0}
           onClick={() => navigateSelectionHistory('back')}
           title="Back (Alt+←)"
+          aria-label="Back"
         >
           ←
         </button>
@@ -42,6 +44,7 @@ export function Inspector() {
           disabled={future.length === 0}
           onClick={() => navigateSelectionHistory('forward')}
           title="Forward (Alt+→)"
+          aria-label="Forward"
         >
           →
         </button>
@@ -50,13 +53,14 @@ export function Inspector() {
           <button
             type="button"
             className={follow ? 'active' : ''}
+            aria-pressed={follow}
             onClick={() => setFollow(!follow)}
             title="Follow with the camera (F)"
           >
             {follow ? 'Following' : 'Follow'}
           </button>
         )}
-        <button type="button" onClick={() => select(null)} title="Close (Esc)">
+        <button type="button" onClick={() => select(null)} title="Close (Esc)" aria-label="Close">
           ✕
         </button>
       </div>

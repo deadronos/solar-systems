@@ -10,6 +10,7 @@ import {
 import { useSelectionStore } from '../../state/selectionStore.ts';
 import { useViewStore } from '../../state/viewStore.ts';
 import { formatRate, formatRateValue } from '../format.ts';
+import { useClockState } from '../hooks.ts';
 import { EntityLink, useTick } from './common.tsx';
 import { fmtMoney, fmtTonnes } from './format.ts';
 
@@ -17,6 +18,7 @@ import { fmtMoney, fmtTonnes } from './format.ts';
 export function TopBar() {
   useTick(2);
   const sim = useSimulation();
+  useClockState(sim.clock);
   const world = sim.logistics;
   const companyFilter = useSelectionStore((s) => s.companyFilter);
   const selected = useSelectionStore((s) => s.selected);

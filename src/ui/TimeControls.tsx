@@ -112,6 +112,8 @@ export function TimeControls() {
       <label className="rate">
         <input
           type="range"
+          aria-label="Simulation speed"
+          aria-valuetext={paused ? 'Paused' : formatRate(rate)}
           min={0}
           max={maxIndex}
           step={1}

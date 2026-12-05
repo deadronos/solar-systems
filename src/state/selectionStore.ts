@@ -36,7 +36,9 @@ export interface SelectionState {
 }
 
 const same = (a: EntityRef | null, b: EntityRef | null) =>
-  !!a && !!b && a.kind === b.kind && a.id === b.id;
+  a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id);
+const isFollowable = (ref: EntityRef | null) =>
+  ref !== null && (ref.kind === 'body' || ref.kind === 'settlement' || ref.kind === 'ship');
 const MAX_HISTORY = 50;
 
 /** Selection & inspection state (RTS-style), with browser-like back/forward. */
@@ -52,7 +54,12 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
     set((s) => {
       if (same(s.selected, ref)) return s;
       const history = s.selected ? [...s.history, s.selected].slice(-MAX_HISTORY) : s.history;
-      return { selected: ref, history, future: [], follow: ref ? s.follow : false };
+      return {
+        selected: ref,
+        history,
+        future: [],
+        follow: isFollowable(ref) ? s.follow : false,
+      };
     }),
   back: () =>
     set((s) => {
