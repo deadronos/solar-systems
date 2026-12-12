@@ -60,8 +60,10 @@ column includes an estimate of the bytes taken by plans embedded in ship records
 
 ## Rules for code that reads the economy
 
-- Treat `sim.logistics` as **read-only** in render and UI code. In worker mode it's a replica
-  that is overwritten every delta.
+- `sim.logistics` is a `LogisticsView` (`src/sim/logistics/core/view.ts`): read-only entity
+  maps and query methods only, so render and UI code cannot mutate the world by accident.
+  Mutation stays inside the economy backend. In worker mode the view is the replica, which is
+  overwritten every delta.
 - An entity's object is replaced when its fields change and kept otherwise. Replica ships
   reuse their plan objects across counter updates. Inline objects are mutated in place, so
   render code can continue keying trajectories by value using `planKey(plan)`. Polled UI uses

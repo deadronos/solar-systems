@@ -1,5 +1,6 @@
 import { removeShip } from '../core/commands.ts';
 import { sortedIds } from '../core/sortedIds.ts';
+import type { LogisticsView } from '../core/view.ts';
 import type { LogisticsWorld } from '../core/world.ts';
 import { buyShip, creditSettlement, external } from './money.ts';
 import { release } from './treasury.ts';
@@ -29,7 +30,7 @@ const ENTRANT_COLORS = [
 ];
 
 /** Cash + resale value of ships + cargo at Earth reference prices. */
-export function netWorth(world: LogisticsWorld, companyId: string): number {
+export function netWorth(world: LogisticsView, companyId: string): number {
   const company = world.companies.get(companyId);
   if (!company) return 0;
   let v = company.cash;

@@ -1,6 +1,6 @@
 import { createBelt, DEFAULT_BELTS, type Belt, type BeltDefinition } from './belts/belts.ts';
 import { DEFAULT_CATALOG } from './data/catalog.ts';
-import type { LogisticsWorld } from './logistics/core/world.ts';
+import type { LogisticsView } from './logistics/core/view.ts';
 import { MAX_RATE_SECONDS_PER_SECOND } from './logistics/core/time.ts';
 import type { ScenarioConfig } from './logistics/economy/types.ts';
 import {
@@ -82,8 +82,11 @@ export class Simulation {
     return new InlineEconomy(this.#scenario!, this.ephemeris, this.#inline);
   }
 
-  /** The economy to read (null without a scenario). Read-only from outside the sim. */
-  get logistics(): LogisticsWorld | null {
+  /**
+   * The economy to read (null without a scenario) as a typed read-only view: render and HUD
+   * code cannot reach the mutable world through it. Mutation stays inside the economy backend.
+   */
+  get logistics(): LogisticsView | null {
     return this.#economy?.world ?? null;
   }
 

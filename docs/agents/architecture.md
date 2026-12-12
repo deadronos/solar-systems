@@ -4,8 +4,8 @@ Layers, dependency rules and the per-frame data flow. Read this before adding a 
 code between layers.
 
 **Source of truth:** `src/app/App.tsx`, `src/sim/index.ts`, `src/sim/simulation.ts`,
-`src/sim/logistics/index.ts`, `src/render/index.ts`, `src/render/SimulationContext.tsx`,
-`src/render/scene/SimDriver.tsx`, `.oxlintrc.json`.
+`src/sim/logistics/index.ts`, `src/sim/logistics/core/view.ts`, `src/render/index.ts`,
+`src/render/SimulationContext.tsx`, `src/render/scene/SimDriver.tsx`, `.oxlintrc.json`.
 
 ## Layers
 
@@ -44,7 +44,9 @@ src/
 through `SimulationProvider`, which disposes it when the provider unmounts or the simulation
 instance changes. Simulation objects are **mutable and long-lived**: the sim
 updates them in place every frame. React code doesn't hold them in state. It reads them in
-`useFrame` (render) or polls them at a fixed rate (UI).
+`useFrame` (render) or polls them at a fixed rate (UI). `Simulation.logistics` exposes the
+economy as a `LogisticsView` (read-only maps and queries); mutation stays inside the economy
+backend.
 
 `RenderFrame` (also from context) is per-frame shared render state that never triggers React
 renders:

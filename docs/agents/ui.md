@@ -25,7 +25,8 @@ a collapsible `?` shortcuts popover, and `EventFeed`).
 
 ## Reading the simulation
 
-The sim mutates in place every frame, so the UI **polls** instead of subscribing:
+The sim mutates in place every frame, so the UI **polls** instead of subscribing. `useWorld()`
+returns the `LogisticsView` read interface, never the mutable world:
 
 - `useClockState(clock)` covers discrete clock state (rate, paused) through
   `useSyncExternalStore`, and re-renders only on change.

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSimulation } from '../../render/index.ts';
-import type { LogisticsWorld } from '../../sim/logistics/index.ts';
+import type { LogisticsView } from '../../sim/logistics/index.ts';
 import { useSelectionStore, type EntityRef } from '../../state/selectionStore.ts';
 
 /** Re-render at a fixed cadence (panels read the live world directly while rendering). */
@@ -13,12 +13,12 @@ export function useTick(hz = 4): number {
   return n;
 }
 
-export function useWorld(): LogisticsWorld | null {
+export function useWorld(): LogisticsView | null {
   return useSimulation().logistics;
 }
 
 /** Display name for any entity id. */
-export function nameOf(world: LogisticsWorld, id: string): string {
+export function nameOf(world: LogisticsView, id: string): string {
   return (
     world.ships.get(id)?.name ??
     world.companies.get(id)?.name ??
