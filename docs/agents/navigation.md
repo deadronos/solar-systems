@@ -27,7 +27,7 @@ this before changing `src/sim/logistics/navigation/*` or ship classes.
 
 | Tier                      | Model                                                                                                                                                                                                                                                                                                                                                                                                                                      | Cost                                                                            |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| 1 chemical, 2 nuclear/ion | Heliocentric **Lambert** transfers (single-rev, prograde) over a launch-window grid: 24 departures across one synodic period × 16 times of flight (0.4–2× Hohmann). Picks the cheapest window for this class and load: days × `upkeepPerDay` + propellant × `nav.planningFuelPrice`. Same-planet-system hops use a planet-centred Hohmann.                                                                                                 | Rocket equation (below); the total Δv must fit the tank at this load.           |
+| 1 chemical, 2 nuclear/ion | Heliocentric **Lambert** transfers (single-rev, prograde) over a launch-window grid: 24 departures across one synodic period × 16 times of flight (0.4–2× Hohmann). Picks the cheapest window for this class and load: days × `upkeepPerDay` + propellant × `nav.planningFuelPrice`. Same-planet-system hops solve one planet-centred Lambert transfer and use it for both price and display (#64).                                        | Rocket equation (below); the total Δv must fit the tank at this load.           |
 | 3 fusion torch            | One accelerate / flip / decelerate profile toward the target's predicted position (fixed-point iteration to 60 s, at most 10). Acceleration = `thrustKN` ÷ starting mass (dry + cargo + propellant, iterated 4×), so a loaded ship is slower. A path that would pass inside `nav.torchSunKeepOutAU` (0.3 AU) of the Sun bends through one waypoint outside that sphere (`sunWaypoint`). Δv = burn + the origin–target velocity difference. | Rocket equation.                                                                |
 | 4 antimatter              | Torch profile with a speed cap (`maxSpeedFractionC`).                                                                                                                                                                                                                                                                                                                                                                                      | Rocket equation; the propellant costs `exoticCostPerT`, sold only at shipyards. |
 | 5 jump drive              | Charge for `jumpChargeHours`, then a straight-line FTL jump.                                                                                                                                                                                                                                                                                                                                                                               | Flat exotic cost per jump, shipyards only.                                      |
@@ -46,7 +46,17 @@ this before changing `src/sim/logistics/navigation/*` or ship classes.
 - **Moons** depart and capture through their planet's well: the Oberth formula at the moon's
   orbital radius turns the planet-relative v∞ into a moon-relative one (`excessAt`), then
   the moon's own well applies. Callisto's 8.2 km/s orbit around Jupiter makes it cheaper to
-  leave than v∞ alone. Local hops in one planet system turn Hohmann burns at a moon the same way.
+  leave than v∞ alone. Local hops in one planet system price the moon end through its well
+  the same way.
+- **Local transfers (#64):** a hop inside one planetary system searches a fixed grid of 12
+  times of flight (0.5–1.8× the Hohmann time) × 8 phases around the anti-target direction,
+  with the free endpoint placed in the moon's orbital plane. The cheapest Lambert solution
+  under the same score as launch windows (days × upkeep + propellant × `planningFuelPrice`)
+  is used for both the quoted Δv and the drawn leg, so a quote and its picture cannot
+  disagree. The arbitrary 0.85π phase offset and the separate Hohmann price are gone. At
+  `START_JD + 1`: a full chemical hauler Mars Colony → Phobos Station quotes 5.547 km/s
+  (Hohmann 5.527 while its drawn arc implied 7.071, over the 6.929 tank); Gateway → Luna
+  Base quotes 6.022 km/s (was 5.943); an ion clipper quotes 8.236 there (was 10.356).
 - **Low-thrust ships** (`ShipClass.lowThrust`, the ion clipper) spiral instead: each well
   level costs its circular speed plus v∞ (`spiralDv`, Edelbaum), and a transfer between two
   circular orbits costs |Δ circular speed|. Leaving LEO costs an ion ship ≈ 7.7 km/s more.
@@ -77,6 +87,9 @@ The renderer samples it once per plan. Plans are plain data and are mirrored to 
 - **Patched conics** assume each escape or capture burn is aligned with the best direction
   (no phasing or plane-change cost), and moon orbits are taken as circular at their
   semi-major axis.
+- **Local transfers** assume the parking orbit is coplanar with the moon's orbit and that
+  its phase is free: the wait for a departure phase is at most one parking orbit, not
+  charged beyond the existing ascent and docking holds.
 - **Torch** trips (tiers 3–4) pay no well escape or capture: a few percent of their Δv at most.
 - **Torch flights** ignore solar gravity (at most 2% of the weakest torch's thrust outside
   the keep-out sphere), and velocity matching adds Δv but no time. The detour waypoint is placed so

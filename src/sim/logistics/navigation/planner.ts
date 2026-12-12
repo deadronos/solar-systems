@@ -4,7 +4,7 @@ import type { Ephemeris } from '../../world/ephemeris.ts';
 import { ECONOMY_CONSTANTS } from '../data/economyConstants.ts';
 import type { EconomyConstants, Settlement, ShipClass } from '../economy/types.ts';
 import { MU_SUN_KM3_S2 } from './kepler2.ts';
-import { bodyState, solveLambert } from './lambert.ts';
+import { bodyState, bodyVelocity, solveLambert } from './lambert.ts';
 import type { Leg, TrajectoryPlan } from './plan.ts';
 
 const DAY = 86_400;
@@ -452,6 +452,9 @@ function solveTrip(
         to,
         earliestJd + ascentDays,
         withLegs,
+        cargoT,
+        ascentDv + descentDv,
+        aero,
       );
       const dv = r ? r.dvDep + (aero ? 0 : r.dvArr) : 0;
       if (!r || dv > budget) return null;
@@ -624,7 +627,110 @@ function localRadius(ctx: NavContext, site: Settlement, helio: string): number {
   return ctx.eph.semiMajorAxisKm(bodyId, J2000);
 }
 
-/** Planet-centred Hohmann transfer between bodies of one planetary system (tiers 1–2). */
+const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+
+/** Scratch vectors for the local-transfer search; the planner runs in a single thread. */
+const localCentre = vec3();
+const localVelocity = vec3();
+const localMoonPos = vec3();
+const localMoonVel = vec3();
+const localNormal = vec3();
+const localE1 = vec3();
+const localE2 = vec3();
+const localStart = vec3();
+const localEnd = vec3();
+const localHat = vec3();
+const localDiff = vec3();
+
+/** Position of `bodyId` relative to `centreId` at `jd` (km, ecliptic). */
+function relativePosition(
+  eph: Ephemeris,
+  bodyId: string,
+  centreId: string,
+  jd: number,
+  out: Vec3,
+): Vec3 {
+  eph.positionAt(bodyId, jd, out);
+  eph.positionAt(centreId, jd, localCentre);
+  return sub(out, out, localCentre);
+}
+
+/** Velocity of `bodyId` relative to `centreId` at `jd` (km/s). */
+function relativeVelocity(
+  eph: Ephemeris,
+  bodyId: string,
+  centreId: string,
+  jd: number,
+  out: Vec3,
+): Vec3 {
+  bodyVelocity(eph, bodyId, jd, out);
+  bodyVelocity(eph, centreId, jd, localVelocity);
+  return sub(out, out, localVelocity);
+}
+
+/**
+ * Orthonormal basis (e1 toward the moon, e2 completing it) of a moon's orbital plane around
+ * its planet at `jd`. Local transfers place their free endpoint in this plane so the arc
+ * doesn't pay an arbitrary plane change.
+ */
+function moonPlane(
+  eph: Ephemeris,
+  moonId: string,
+  centreId: string,
+  jd: number,
+  e1: Vec3,
+  e2: Vec3,
+): void {
+  relativePosition(eph, moonId, centreId, jd, localMoonPos);
+  relativeVelocity(eph, moonId, centreId, jd, localMoonVel);
+  normalize(e1, localMoonPos);
+  cross(localNormal, localMoonPos, localMoonVel);
+  normalize(localNormal, localNormal);
+  cross(e2, localNormal, e1);
+}
+
+/** A point at `angle` on a circle of radius `r` in the (e1, e2) plane. */
+function onCircle(r: number, angle: number, e1: Vec3, e2: Vec3, out: Vec3): Vec3 {
+  const c = Math.cos(angle) * r;
+  const s = Math.sin(angle) * r;
+  out.x = c * e1.x + s * e2.x;
+  out.y = c * e1.y + s * e2.y;
+  out.z = c * e1.z + s * e2.z;
+  return out;
+}
+
+/**
+ * Burn (km/s) from a circular orbit at radius `r` into velocity `v`: match the tangential
+ * component to the circular speed and pay the rest as radial mismatch. A low-thrust ship
+ * spirals instead, paying only the speed change.
+ */
+function circularBurn(v: Vec3, rHat: Vec3, vCirc: number, lowThrust: boolean): number {
+  const vr = dot(v, rHat);
+  const tx = v.x - vr * rHat.x;
+  const ty = v.y - vr * rHat.y;
+  const tz = v.z - vr * rHat.z;
+  const vt = Math.hypot(tx, ty, tz);
+  return lowThrust ? Math.abs(Math.hypot(vr, vt) - vCirc) : Math.hypot(vr, vt - vCirc);
+}
+
+/** Local-transfer search grid: TOF as a fraction of the Hohmann time, and endpoint phase. */
+const LOCAL_TOF_MIN = 0.5;
+const LOCAL_TOF_MAX = 1.8;
+const LOCAL_TOF_SAMPLES = 12;
+const LOCAL_PHASE_SAMPLES = 8;
+/** Phase offsets searched either side of the anti-target direction (radians). */
+const LOCAL_PHASE_SPAN = 1.2;
+
+/**
+ * Cheapest planet-centred Lambert transfer between two bodies of one planetary system
+ * (tiers 1–2), over a fixed grid of endpoint phases and times of flight (#64). One solution
+ * prices the trip and draws its leg, so the quote and the picture cannot disagree.
+ *
+ * The free endpoint (the one at the planet) is placed in the moon's orbital plane, and its
+ * phase is chosen freely: the ship can wait at most one parking orbit, which the ascent hold
+ * or station dwell already covers. Candidates are scored like launch windows, by trip days ×
+ * upkeep plus propellant × the planning fuel price, and ties go to the earlier grid cell.
+ */
 function localTransfer(
   ctx: NavContext,
   cls: ShipClass,
@@ -634,6 +740,9 @@ function localTransfer(
   to: Settlement,
   t0: number,
   withLegs: boolean,
+  cargoT: number,
+  fixedDv: number,
+  aero: boolean,
 ): { t1: number; dvDep: number; dvArr: number; leg: Leg | null } | null {
   const helio = ctx.helioBody(fromBody);
   const mu = ctx.gm(helio);
@@ -641,61 +750,113 @@ function localTransfer(
   const r1 = localRadius(ctx, from, helio);
   const r2 = localRadius(ctx, to, helio);
   const at = (r1 + r2) / 2;
-  const tofDays = (Math.PI * Math.sqrt(at ** 3 / mu)) / DAY;
-  // Hohmann burns are excess speeds relative to a moon, which its own well turns into
-  // departure and capture burns from the parking orbit (#19). At the planet they are the burns.
-  // Low-thrust ships spiral: between the radii, and out of (or into) a moon's well.
+  const hohmannDays = (Math.PI * Math.sqrt(at ** 3 / mu)) / DAY;
+  const planetAtStart = fromBody === helio;
+  const planetAtEnd = toBody === helio;
+  const bothMoons = !planetAtStart && !planetAtEnd;
+  const moonId = planetAtStart ? toBody : fromBody;
   const lt = cls.lowThrust ?? false;
-  const h = hohmann(mu, r1, r2, lt);
-  const local = (site: Settlement, vInf: number) => {
-    if (site.site.bodyId === helio) return vInf;
-    const m = ctx.gm(site.site.bodyId);
-    const r = ctx.parkingRadius(site);
-    return lt ? spiralDv(m, r, vInf) : oberthDv(m, r, vInf);
-  };
-  const dvDep = local(from, h.dvDep);
-  const dvArr = local(to, h.dvArr);
-  const t1 = t0 + tofDays;
-  if (!withLegs) return { t1, dvDep, dvArr, leg: null };
+  const vc1 = Math.sqrt(mu / r1);
+  const vc2 = Math.sqrt(mu / r2);
+  const fromWell = ctx.gm(fromBody);
+  const toWell = ctx.gm(toBody);
+  const fromPark = ctx.parkingRadius(from);
+  const toPark = ctx.parkingRadius(to);
+  moonPlane(ctx.eph, moonId, helio, t0 + hohmannDays, localE1, localE2);
 
-  // Visual path: planet-centred Lambert arc between the actual endpoints.
-  const centre = ctx.eph.positionAt(helio, t0, vec3());
-  const centre1 = ctx.eph.positionAt(helio, t1, vec3());
-  const end = sub(vec3(), ctx.eph.positionAt(toBody, t1, vec3()), centre1);
-  let start: Vec3;
-  if (fromBody === helio) {
-    // Start from low orbit, offset so the transfer isn't degenerate.
-    const ang = Math.atan2(end.y, end.x) - Math.PI * 0.85;
-    start = vec3(r1 * Math.cos(ang), r1 * Math.sin(ang), 0);
+  const departureMoonVel = vec3();
+  if (!planetAtStart) relativeVelocity(ctx.eph, fromBody, helio, t0, departureMoonVel);
+  const arrivalMoonVel = vec3();
+
+  let bestScore = Number.POSITIVE_INFINITY;
+  let bestTof = 0;
+  let bestAngle = 0;
+  let bestDep = 0;
+  let bestArr = 0;
+  const tofStep = (LOCAL_TOF_MAX - LOCAL_TOF_MIN) / (LOCAL_TOF_SAMPLES - 1);
+  const phaseStep = (2 * LOCAL_PHASE_SPAN) / (LOCAL_PHASE_SAMPLES - 1);
+  for (let j = 0; j < LOCAL_TOF_SAMPLES; j++) {
+    const tofDays = hohmannDays * (LOCAL_TOF_MIN + tofStep * j);
+    const t1 = t0 + tofDays;
+    let refAngle: number;
+    if (planetAtStart) {
+      relativePosition(ctx.eph, toBody, helio, t1, localMoonPos);
+      refAngle = Math.atan2(dot(localMoonPos, localE2), dot(localMoonPos, localE1));
+      relativeVelocity(ctx.eph, toBody, helio, t1, arrivalMoonVel);
+    } else {
+      relativePosition(ctx.eph, fromBody, helio, t0, localMoonPos);
+      refAngle = Math.atan2(dot(localMoonPos, localE2), dot(localMoonPos, localE1));
+    }
+    for (let k = 0; k < (bothMoons ? 1 : LOCAL_PHASE_SAMPLES); k++) {
+      const dAng = bothMoons ? 0 : -LOCAL_PHASE_SPAN + phaseStep * k;
+      const angle = refAngle + Math.PI + dAng;
+      if (planetAtStart) {
+        onCircle(r1, angle, localE1, localE2, localStart);
+        relativePosition(ctx.eph, toBody, helio, t1, localEnd);
+      } else {
+        relativePosition(ctx.eph, fromBody, helio, t0, localStart);
+        if (planetAtEnd) onCircle(r2, angle, localE1, localE2, localEnd);
+        else relativePosition(ctx.eph, toBody, helio, t1, localEnd);
+      }
+      const sol = solveLambert(localStart, localEnd, tofDays * DAY, mu);
+      if (!sol) continue;
+      let dvDep: number;
+      if (planetAtStart) {
+        normalize(localHat, localStart);
+        dvDep = circularBurn(sol.v1, localHat, vc1, lt);
+      } else {
+        const vInf = length(sub(localDiff, sol.v1, departureMoonVel));
+        dvDep = lt ? spiralDv(fromWell, fromPark, vInf) : oberthDv(fromWell, fromPark, vInf);
+      }
+      let dvArr: number;
+      if (planetAtEnd) {
+        normalize(localHat, localEnd);
+        dvArr = circularBurn(sol.v2, localHat, vc2, lt);
+      } else {
+        const vInf = length(sub(localDiff, sol.v2, arrivalMoonVel));
+        dvArr = lt ? spiralDv(toWell, toPark, vInf) : oberthDv(toWell, toPark, vInf);
+      }
+      const dv = dvDep + (aero ? 0 : dvArr);
+      const score =
+        tofDays * cls.upkeepPerDay +
+        propellantT(cls, cargoT, fixedDv + dv) * ctx.balance.planningFuelPrice;
+      if (score < bestScore) {
+        bestScore = score;
+        bestTof = tofDays;
+        bestAngle = angle;
+        bestDep = dvDep;
+        bestArr = dvArr;
+      }
+    }
+  }
+  if (!(bestScore < Number.POSITIVE_INFINITY)) return null;
+  const t1 = t0 + bestTof;
+  if (!withLegs) return { t1, dvDep: bestDep, dvArr: bestArr, leg: null };
+
+  // Rebuild the winning geometry and hand the leg its own vectors (the scratch is reused).
+  if (planetAtStart) {
+    onCircle(r1, bestAngle, localE1, localE2, localStart);
+    relativePosition(ctx.eph, toBody, helio, t1, localEnd);
   } else {
-    start = sub(vec3(), ctx.eph.positionAt(fromBody, t0, vec3()), centre);
+    relativePosition(ctx.eph, fromBody, helio, t0, localStart);
+    if (planetAtEnd) onCircle(r2, bestAngle, localE1, localE2, localEnd);
+    else relativePosition(ctx.eph, toBody, helio, t1, localEnd);
   }
-  if (toBody === helio) {
-    const ang = Math.atan2(start.y, start.x) + Math.PI * 0.85;
-    end.x = r2 * Math.cos(ang);
-    end.y = r2 * Math.sin(ang);
-    end.z = 0;
-  }
-  let legT1 = t1;
-  let sol = solveLambert(start, end, tofDays * DAY, mu);
-  if (!sol) {
-    legT1 = t0 + tofDays * 1.05;
-    const retryEnd =
-      toBody === helio
-        ? end
-        : sub(
-            vec3(),
-            ctx.eph.positionAt(toBody, legT1, vec3()),
-            ctx.eph.positionAt(helio, legT1, vec3()),
-          );
-    sol = solveLambert(start, retryEnd, (legT1 - t0) * DAY, mu);
-  }
+  const sol = solveLambert(localStart, localEnd, bestTof * DAY, mu);
   if (!sol) return null;
   return {
-    t1: legT1,
-    dvDep,
-    dvArr,
-    leg: { kind: 'conic', t0, t1: legT1, r0: start, v0: sol.v1, mu, centralBodyId: helio },
+    t1,
+    dvDep: bestDep,
+    dvArr: bestArr,
+    leg: {
+      kind: 'conic',
+      t0,
+      t1,
+      r0: vec3(localStart.x, localStart.y, localStart.z),
+      v0: sol.v1,
+      mu,
+      centralBodyId: helio,
+    },
   };
 }
 
