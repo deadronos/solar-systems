@@ -1,13 +1,20 @@
-import { copy, type Simulation, type Vec3 } from '../../sim/index.ts';
-import { evaluatePlan, type Ship } from '../../sim/logistics/index.ts';
+import { copy, type Ephemeris, type SimClock, type Vec3 } from '../../sim/index.ts';
+import { evaluatePlan, type LogisticsView, type Ship } from '../../sim/logistics/index.ts';
 import type { EntityRef } from '../../state/selectionStore.ts';
+
+/** The read-only slice of the simulation these camera helpers need. */
+export interface FocusSim {
+  readonly ephemeris: Ephemeris;
+  readonly clock: Pick<SimClock, 'jd'>;
+  readonly logistics: LogisticsView | null;
+}
 
 /**
  * The body a ship is sitting at on `jd`, or null while it is actually travelling.
  * A ship waiting for its launch window is still at its origin, and a ship whose arrival the
  * economy has not processed yet (the clock may run ahead of it) is already at its destination.
  */
-export function shipAnchorBody(sim: Simulation, ship: Readonly<Ship>, jd: number): string | null {
+export function shipAnchorBody(sim: FocusSim, ship: Readonly<Ship>, jd: number): string | null {
   const world = sim.logistics;
   if (!world) return null;
   const bodyOf = (siteId: string | null | undefined) =>
@@ -21,7 +28,7 @@ export function shipAnchorBody(sim: Simulation, ship: Readonly<Ship>, jd: number
 
 /** Heliocentric position (km) of a ship at `jd`: the body it is at, or its trajectory. */
 export function shipPosition(
-  sim: Simulation,
+  sim: FocusSim,
   ship: Readonly<Ship>,
   jd: number,
   out: Vec3,
@@ -37,11 +44,7 @@ export function shipPosition(
  * The body an entity is at (a settlement's body, a docked ship's port…), or null for a ship
  * in flight or an entity that no longer exists.
  */
-export function entityAnchorBody(
-  sim: Simulation,
-  ref: EntityRef,
-  jd = sim.clock.jd,
-): string | null {
+export function entityAnchorBody(sim: FocusSim, ref: EntityRef, jd = sim.clock.jd): string | null {
   const world = sim.logistics;
   switch (ref.kind) {
     case 'body':
@@ -65,7 +68,7 @@ export function entityAnchorBody(
 }
 
 /** The ship whose trajectory the camera tracks for an entity, if any. */
-export function trackedShip(sim: Simulation, ref: EntityRef): Readonly<Ship> | undefined {
+export function trackedShip(sim: FocusSim, ref: EntityRef): Readonly<Ship> | undefined {
   const world = sim.logistics;
   if (ref.kind === 'ship') return world?.ships.get(ref.id);
   if (ref.kind === 'company') {
@@ -80,7 +83,7 @@ export function trackedShip(sim: Simulation, ref: EntityRef): Readonly<Ship> | u
  * entities fall back to the given body, so following a ship that was sold never breaks.
  */
 export function resolveFocusPosition(
-  sim: Simulation,
+  sim: FocusSim,
   ref: EntityRef | null,
   fallbackBodyId: string,
   out: Vec3,

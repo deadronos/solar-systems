@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { LogisticsWorld } from '../../sim/logistics/index.ts';
+import type { LogisticsView } from '../../sim/logistics/index.ts';
 import { focusBody } from '../../state/actions.ts';
 import { useSelectionStore, type EntityRef } from '../../state/selectionStore.ts';
 import { useRenderFrame, useSimulation } from '../SimulationContext.tsx';
@@ -25,7 +25,7 @@ export function LogisticsOverlay() {
   return <Markers world={world} />;
 }
 
-function Markers({ world }: { world: LogisticsWorld }) {
+function Markers({ world }: { world: LogisticsView }) {
   const sim = useSimulation();
   const selectedShip = useSelectionStore((s) =>
     s.selected?.kind === 'ship' ? s.selected.id : null,

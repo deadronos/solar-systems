@@ -4,6 +4,7 @@ export * from './core/events.ts';
 export { fmtMoney, fmtTonnes } from './format.ts';
 export { Scheduler } from './core/scheduler.ts';
 export * from './core/world.ts';
+export type * from './core/view.ts';
 export * from './economy/types.ts';
 export type * from './navigation/plan.ts';
 export { DEFAULT_SCENARIO } from './data/scenario.ts';

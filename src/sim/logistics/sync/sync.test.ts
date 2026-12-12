@@ -4,7 +4,7 @@ import { Simulation } from '../../simulation.ts';
 import { Ephemeris } from '../../world/ephemeris.ts';
 import { createWorld } from '../createWorld.ts';
 import { DEFAULT_SCENARIO } from '../data/scenario.ts';
-import type { LogisticsWorld } from '../core/world.ts';
+import type { LogisticsView } from '../core/view.ts';
 import { applyDelta, createDeltaWriter } from './delta.ts';
 import { createEconomyServer, type EconomyPort, type FromEconomy } from './economy.ts';
 
@@ -46,7 +46,7 @@ function fakeWorker() {
 }
 
 /** JSON view of everything the UI reads. */
-function view(w: LogisticsWorld) {
+function view(w: LogisticsView) {
   const companies = [...w.companies.keys()];
   return {
     jd: w.jd,

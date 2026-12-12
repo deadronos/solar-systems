@@ -1,4 +1,4 @@
-import type { LogisticsWorld, Ship } from '../sim/logistics/index.ts';
+import type { LogisticsView, Ship } from '../sim/logistics/index.ts';
 import { useSelectionStore } from './selectionStore.ts';
 import { useViewStore } from './viewStore.ts';
 
@@ -26,15 +26,15 @@ export function navigateSelectionHistory(direction: 'back' | 'forward'): boolean
   return true;
 }
 
-const compareShipId = (a: Ship, b: Ship) => a.id.localeCompare(b.id);
+const compareShipId = (a: Readonly<Ship>, b: Readonly<Ship>) => a.id.localeCompare(b.id);
 
 /** Ships currently travelling (or, if none yet, waiting on a planned departure). */
 export function activeShipments(
-  world: LogisticsWorld,
+  world: LogisticsView,
   companyFilter: string | null = null,
-): { inFlight: Ship[]; scheduled: Ship[] } {
-  const inFlight: Ship[] = [];
-  const scheduled: Ship[] = [];
+): { inFlight: Readonly<Ship>[]; scheduled: Readonly<Ship>[] } {
+  const inFlight: Readonly<Ship>[] = [];
+  const scheduled: Readonly<Ship>[] = [];
   for (const ship of world.ships.values()) {
     if (companyFilter && ship.companyId !== companyFilter) continue;
     if (!ship.plan) continue;
@@ -72,7 +72,7 @@ export function toggleFollowShip(shipId: string): void {
  * Select and follow the next active shipment (preferring ships already in flight).
  * Repeating the action cycles through the active pool.
  */
-export function followNextShipment(world: LogisticsWorld): Ship | null {
+export function followNextShipment(world: LogisticsView): Readonly<Ship> | null {
   const selection = useSelectionStore.getState();
   const { inFlight, scheduled } = activeShipments(world, selection.companyFilter);
   const pool = inFlight.length > 0 ? inFlight : scheduled;

@@ -32,6 +32,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Advance the clock and let the budgeted economy catch up, using only the public sim API. */
+function catchUpEconomy(sim: Simulation, days: number) {
+  sim.clock.setJd(sim.clock.jd + days);
+  for (let i = 0; i < 1_000 && sim.logistics!.jd < sim.clock.jd; i++) sim.step(0);
+}
+
 describe('HUD overview hierarchy and shipment jump', () => {
   it('starts with economy-first layer defaults', () => {
     expect(useSelectionStore.getState().overlays.allTrajectories).toBe(true);
@@ -87,7 +93,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
     // Advance a few days so ships have active flight plans.
-    sim.logistics!.advanceTo(sim.clock.jd + 5);
+    catchUpEconomy(sim, 5);
 
     const first = followNextShipment(sim.logistics!);
     expect(first).not.toBeNull();
@@ -148,7 +154,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
   it('sorts in-flight ships first and supports one-tap follow in the Ships ledger', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
-    sim.logistics!.advanceTo(sim.clock.jd + 5);
+    catchUpEconomy(sim, 5);
 
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);

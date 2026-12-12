@@ -26,6 +26,7 @@ import { NavContext, type NavState } from '../navigation/planner.ts';
 import { applyCommands, type Command } from './commands.ts';
 import { Scheduler, type SchedulerState } from './scheduler.ts';
 import { JD_EPSILON, TICK_DAYS } from './time.ts';
+import type { LogisticsView } from './view.ts';
 
 export type Phase<W> = (world: W, dtDays: number) => void;
 export { sortedIds } from './sortedIds.ts';
@@ -57,7 +58,7 @@ function hashName(name: string): number {
  * Deterministic world clock: a fixed tick loop plus an exact-time scheduler.
  * Feature modules register phases in a fixed order; state lives in stores.
  */
-export class LogisticsWorld {
+export class LogisticsWorld implements LogisticsView {
   readonly config: ScenarioConfig;
   readonly goods = new Map<GoodId, Good>();
   readonly recipes = new Map<string, Recipe>();
@@ -210,7 +211,7 @@ export class LogisticsWorld {
     return ship;
   }
 
-  shipClassOf(ship: Ship): ShipClass {
+  shipClassOf(ship: Readonly<Ship>): ShipClass {
     const c = this.shipClasses.get(ship.classId);
     if (!c) throw new Error(`Unknown ship class "${ship.classId}"`);
     return c;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { distance, vec3 } from '../../sim/index.ts';
-import { DEFAULT_SCENARIO, evaluatePlan } from '../../sim/logistics/index.ts';
+import {
+  createWorld,
+  DEFAULT_SCENARIO,
+  evaluatePlan,
+  type LogisticsWorld,
+  type Ship,
+} from '../../sim/logistics/index.ts';
 import { Simulation } from '../../sim/simulation.ts';
 import { focusBody, navigateSelectionHistory } from '../../state/actions.ts';
 import { useViewStore } from '../../state/viewStore.ts';
@@ -11,40 +17,49 @@ import {
   resolveFocusPosition,
   shipAnchorBody,
   shipPosition,
+  type FocusSim,
 } from './focus.ts';
+
+/**
+ * A focus context backed by a local mutable world. `Simulation.logistics` is a read-only
+ * view, so tests that set up ship state drive a world of their own with the sim's ephemeris.
+ */
+function focusContext(): { ctx: FocusSim; world: LogisticsWorld } {
+  const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
+  const world = createWorld(DEFAULT_SCENARIO, sim.ephemeris, { controllers: false });
+  return { ctx: { ephemeris: sim.ephemeris, clock: sim.clock, logistics: world }, world };
+}
 
 describe('resolveFocusPosition', () => {
   it('falls back to the given body for a removed ship', () => {
-    const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
+    const { ctx } = focusContext();
     const out = resolveFocusPosition(
-      sim,
+      ctx,
       { kind: 'ship', id: 'ship-does-not-exist' },
       'sun',
       vec3(),
     );
-    expect(out).toEqual(sim.ephemeris.position('sun'));
+    expect(out).toEqual(ctx.ephemeris.position('sun'));
   });
 
   it('follows a ship along its plan mid-flight', () => {
-    const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
-    const world = sim.logistics!;
+    const { ctx, world } = focusContext();
     const ship = [...world.ships.values()].find((s) => s.classId === 'torch-courier')!;
     const company = ship.companyId;
     expect(
       world.issue(company, [{ type: 'PlanAndDispatch', shipId: ship.id, toSiteId: 'mars-colony' }]),
     ).toEqual([true]);
     const mid = (ship.plan!.departJd + ship.plan!.arriveJd) / 2;
-    const got = resolveFocusPosition(sim, { kind: 'ship', id: ship.id }, 'sun', vec3(), mid);
-    const want = evaluatePlan(ship.plan!, mid, sim.ephemeris, vec3());
+    const got = resolveFocusPosition(ctx, { kind: 'ship', id: ship.id }, 'sun', vec3(), mid);
+    const want = evaluatePlan(ship.plan!, mid, ctx.ephemeris, vec3());
     expect(distance(got, want)).toBeLessThan(1e-6);
   });
 });
 
 describe('ships at a body', () => {
   /** Dispatch some ship whose launch window is still in the future. */
-  function waitingShip() {
-    const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
-    const world = sim.logistics!;
+  function waitingShip(): { ctx: FocusSim; world: LogisticsWorld; ship: Ship } {
+    const { ctx, world } = focusContext();
     for (const ship of world.ships.values()) {
       if (world.shipClassOf(ship).tier > 2 || ship.state !== 'docked') continue;
       for (const dest of ['mars-colony', 'ceres-colony']) {
@@ -54,7 +69,7 @@ describe('ships at a body', () => {
         ]);
         const state: string = ship.state; // mutated by the command
         if (ok && state === 'waiting' && ship.plan!.departJd > world.jd + 1) {
-          return { sim, world, ship };
+          return { ctx, world, ship };
         }
       }
     }
@@ -62,19 +77,19 @@ describe('ships at a body', () => {
   }
 
   it('draws a ship waiting for its launch window at its port, not its departure point', () => {
-    const { sim, world, ship } = waitingShip();
+    const { ctx, world, ship } = waitingShip();
     const body = world.settlements.get(ship.siteId!)!.site.bodyId;
-    const got = shipPosition(sim, ship, sim.clock.jd, vec3())!;
-    expect(distance(got, sim.ephemeris.position(body))).toBeLessThan(1e-6);
-    expect(entityAnchorBody(sim, { kind: 'ship', id: ship.id })).toBe(body);
+    const got = shipPosition(ctx, ship, ctx.clock.jd, vec3())!;
+    expect(distance(got, ctx.ephemeris.position(body))).toBeLessThan(1e-6);
+    expect(entityAnchorBody(ctx, { kind: 'ship', id: ship.id })).toBe(body);
   });
 
   it('puts a ship at its destination once the clock passes its arrival', () => {
-    const { sim, world, ship } = waitingShip();
+    const { ctx, world, ship } = waitingShip();
     const dest = world.settlements.get(ship.plan!.toSiteId)!.site.bodyId;
     const after = ship.plan!.arriveJd + 1;
-    expect(shipAnchorBody(sim, ship, after)).toBe(dest);
-    expect(shipAnchorBody(sim, ship, (ship.plan!.departJd + ship.plan!.arriveJd) / 2)).toBe(null);
+    expect(shipAnchorBody(ctx, ship, after)).toBe(dest);
+    expect(shipAnchorBody(ctx, ship, (ship.plan!.departJd + ship.plan!.arriveJd) / 2)).toBe(null);
   });
 
   it('centres the camera on the followed entity, else the focused body', () => {
