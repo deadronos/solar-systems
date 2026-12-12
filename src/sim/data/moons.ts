@@ -1,5 +1,6 @@
 import { J2000 } from '../constants.ts';
 import type { MeanElementsOrbit } from '../orbits/models.ts';
+import { HORIZONS_MOON_ELEMENTS } from './moonElements.ts';
 import type { BodyDefinition, OrbitFrame } from './types.ts';
 
 interface MoonSpec {
@@ -50,9 +51,10 @@ function moon(spec: MoonSpec): BodyDefinition {
 }
 
 /**
- * Major moons. Mean orbital elements at J2000 (JPL SSD planetary satellite mean elements,
- * rounded). Most are referenced to the parent's equator; the Moon and distant irregulars
- * use the ecliptic. Phases of the smaller moons are approximate.
+ * Major moons. The Galileans, Titan and Triton have J2000 osculating elements regenerated from
+ * JPL Horizons in the parent's equator frame (`moonElements.ts`, `scripts/generate-moon-elements.mjs`).
+ * The rest are rounded mean elements from the pre-2021 JPL SSD planetary satellite table.
+ * The Moon and distant irregulars use the ecliptic frame. Periods are sidereal.
  */
 export const MOONS: readonly BodyDefinition[] = [
   // Earth — the Moon's node regresses with an 18.6 yr period, perigee advances in 8.85 yr.
@@ -93,7 +95,7 @@ export const MOONS: readonly BodyDefinition[] = [
     parentId: 'jupiter',
     radiusKm: 1_821.6,
     gm: 5_959.9,
-    el: [421_800, 0.0041, 0.036, 84.129, 43.977, 342.021, 1.769_137_786],
+    ...HORIZONS_MOON_ELEMENTS.io,
   }),
   moon({
     id: 'europa',
@@ -101,7 +103,7 @@ export const MOONS: readonly BodyDefinition[] = [
     parentId: 'jupiter',
     radiusKm: 1_560.8,
     gm: 3_202.7,
-    el: [671_100, 0.0094, 0.466, 88.97, 219.106, 171.016, 3.551_181_041],
+    ...HORIZONS_MOON_ELEMENTS.europa,
   }),
   moon({
     id: 'ganymede',
@@ -109,7 +111,7 @@ export const MOONS: readonly BodyDefinition[] = [
     parentId: 'jupiter',
     radiusKm: 2_634.1,
     gm: 9_887.8,
-    el: [1_070_400, 0.0013, 0.177, 192.417, 63.552, 317.54, 7.154_552_96],
+    ...HORIZONS_MOON_ELEMENTS.ganymede,
   }),
   moon({
     id: 'callisto',
@@ -117,7 +119,7 @@ export const MOONS: readonly BodyDefinition[] = [
     parentId: 'jupiter',
     radiusKm: 2_410.3,
     gm: 7_179.3,
-    el: [1_882_700, 0.0074, 0.192, 52.643, 298.848, 181.408, 16.689_018_4],
+    ...HORIZONS_MOON_ELEMENTS.callisto,
   }),
 
   // Saturn
@@ -162,7 +164,7 @@ export const MOONS: readonly BodyDefinition[] = [
     parentId: 'saturn',
     radiusKm: 2_574.7,
     gm: 8_978.1,
-    el: [1_221_865, 0.0288, 0.306, 180.532, 28.06, 163.31, 15.945_448],
+    ...HORIZONS_MOON_ELEMENTS.titan,
   }),
   moon({
     id: 'hyperion',
@@ -230,7 +232,7 @@ export const MOONS: readonly BodyDefinition[] = [
     name: 'Triton',
     parentId: 'neptune',
     radiusKm: 1_353.4,
-    el: [354_759, 0.000_016, 156.865, 66.142, 177.608, 352.257, 5.876_854_07],
+    ...HORIZONS_MOON_ELEMENTS.triton,
   }),
   moon({
     id: 'nereid',

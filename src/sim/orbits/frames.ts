@@ -37,8 +37,11 @@ export function iauNode(pole: Vec3): Vec3 {
 
 /**
  * Matrix mapping vectors expressed in a body's equatorial frame into the ecliptic frame.
- * The equatorial frame's x-axis points to the ascending node of the body's equator on the
- * ecliptic; z is the body's (positive / angular-momentum) pole.
+ * The equatorial frame's x-axis is the ascending node of the body's equator on the J2000
+ * ecliptic (z = ecliptic north × pole), z is the body's (positive / angular-momentum) pole and
+ * y = z × x. This is the frame moon elements are referenced to. It is not IAU's frame: `iauNode`
+ * is the node on the ICRF equator, used for the prime-meridian angle W, and differs by a
+ * constant rotation about the pole.
  */
 export function equatorialToEcliptic(pole: Vec3): Mat3 {
   const z = normalize(vec3(), pole);

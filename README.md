@@ -94,10 +94,14 @@ controllers) live in [`docs/agents/`](docs/agents/); start from [AGENTS.md](AGEN
 - **Planets & Pluto:** JPL/Standish approximate Keplerian elements with secular rates
   and outer-body mean anomaly corrections (Tables 2a/2b, 3000 BC–3000 AD). Accuracy varies
   by body and epoch. Tests compare selected positions with JPL Horizons at J2000 and in 2100.
-- **Moons:** JPL mean elements at J2000. Most moons use their parent's equatorial frame
-  (IAU poles), so Uranus's moons orbit on their side and Triton orbits retrograde. The Moon
-  includes its 18.6-year nodal regression and 8.85-year apsidal precession. The phases of
-  the smaller moons are approximate.
+- **Moons:** J2000 elements, mostly from the JPL mean-elements table. The Galileans, Titan
+  and Triton are regenerated from JPL Horizons (parent-equator frame) with secular
+  node/apsis rates where they help; the rest keep the older table values, so their phases
+  are approximate. Most moons use their parent's equatorial frame (IAU poles), so Uranus's
+  moons orbit on their side and Triton orbits retrograde. The Moon includes its 18.6-year
+  nodal regression and 8.85-year apsidal precession. Regression tests compare the major moons
+  and the Moon with Horizons at four epochs; per-moon residual budgets are in
+  `docs/agents/orbits.md`.
 - **Other dwarf planets & asteroids:** two-body propagation from osculating elements, with no
   perturbations.
 - **Belts:** synthetic particles drawn from the observed element distributions: Kirkwood gaps,
