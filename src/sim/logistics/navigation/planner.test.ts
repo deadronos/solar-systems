@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CATALOG } from '../../data/catalog.ts';
-import { distance, vec3 } from '../../math/vec3.ts';
+import { distance, length, normalize, sub, vec3, type Vec3 } from '../../math/vec3.ts';
 import { Ephemeris } from '../../world/ephemeris.ts';
 import { START_JD } from '../core/time.ts';
 import { LogisticsWorld } from '../core/world.ts';
 import { DEFAULT_SCENARIO } from '../data/scenario.ts';
-import { evaluatePlan, torchDistance } from './plan.ts';
+import type { Settlement } from '../economy/types.ts';
+import { propagateUniversal } from './kepler2.ts';
+import { bodyVelocity, solveLambert } from './lambert.ts';
+import { evaluatePlan, torchDistance, type TrajectoryPlan } from './plan.ts';
 import { AU_KM } from '../../constants.ts';
 import {
   estimateTrip,
@@ -23,6 +26,57 @@ const world = new LogisticsWorld(DEFAULT_SCENARIO, eph);
 const ctx = new NavContext(eph);
 const cls = (id: string) => world.shipClasses.get(id)!;
 const site = (id: string) => world.settlements.get(id)!;
+
+/** Burn (km/s) from a circular orbit into velocity `v`, matching the tangential component. */
+function circularBurn(v: Vec3, rHat: Vec3, vCirc: number): number {
+  const vr = v.x * rHat.x + v.y * rHat.y + v.z * rHat.z;
+  const tx = v.x - vr * rHat.x;
+  const ty = v.y - vr * rHat.y;
+  const tz = v.z - vr * rHat.z;
+  return Math.hypot(vr, Math.hypot(tx, ty, tz) - vCirc);
+}
+
+/**
+ * Δv the drawn local conic implies under the same burn model as pricing (#64): departure
+ * from the parking orbit (or through a moon's well), capture at the destination (or its
+ * well), plus surface ascent and descent. An aerobraking arrival pays the trim burn instead.
+ */
+function localArcDv(plan: TrajectoryPlan, from: Settlement, to: Settlement): number {
+  const leg = plan.legs.find((l) => l.kind === 'conic');
+  if (!leg || leg.kind !== 'conic' || !leg.centralBodyId) throw new Error('no local conic');
+  const central = leg.centralBodyId;
+  const dt = (leg.t1 - leg.t0) * 86_400;
+  const end = propagateUniversal(leg.r0, leg.v0, dt, leg.mu, vec3());
+  const sol = solveLambert(leg.r0, end, dt, leg.mu);
+  if (!sol) throw new Error('drawn arc has no Lambert solution');
+  // Planet-centred velocity of a moon (heliocentric difference).
+  const moonVelocity = (bodyId: string, jd: number) =>
+    sub(vec3(), bodyVelocity(eph, bodyId, jd, vec3()), bodyVelocity(eph, central, jd, vec3()));
+  const dep =
+    from.site.bodyId === central
+      ? circularBurn(sol.v1, normalize(vec3(), leg.r0), Math.sqrt(leg.mu / length(leg.r0)))
+      : oberthDv(
+          ctx.gm(from.site.bodyId),
+          ctx.parkingRadius(from),
+          length(sub(vec3(), sol.v1, moonVelocity(from.site.bodyId, leg.t0))),
+        );
+  const arr =
+    to.site.bodyId === central
+      ? circularBurn(sol.v2, normalize(vec3(), end), Math.sqrt(leg.mu / length(end)))
+      : oberthDv(
+          ctx.gm(to.site.bodyId),
+          ctx.parkingRadius(to),
+          length(sub(vec3(), sol.v2, moonVelocity(to.site.bodyId, leg.t1))),
+        );
+  // solveTrip only aerobrakes a local arrival at the planet itself.
+  const aero = ctx.aerobrakes(to.site.bodyId) && to.site.bodyId === central;
+  return (
+    ctx.surfaceDv(from) +
+    dep +
+    (aero ? 0 : arr) +
+    (aero ? ctx.balance.aerobrakeKmS : ctx.surfaceDv(to))
+  );
+}
 
 describe('planner', () => {
   it('tier 1 Earth→Mars flies a fuel-efficient arc and may wait for a launch window', () => {
@@ -309,7 +363,8 @@ describe('planner', () => {
       const ion = estimateTrip(cls('ion-clipper'), gw, site('luna-base'), START_JD, ctx)!;
       const ntr = estimateTrip(cls('ntr-freighter'), gw, site('luna-base'), START_JD, ctx)!;
       expect(cls('ion-clipper').lowThrust).toBe(true);
-      expect(ion.deltaVKmS).toBeGreaterThan(ntr.deltaVKmS + 3);
+      // Optimised local arcs (#64): the ion clipper pays the spiral, the NTR the Oberth burn.
+      expect(ion.deltaVKmS).toBeGreaterThan(ntr.deltaVKmS + 2);
     });
 
     it('a higher station parking orbit changes departures and costs a same-body shift', () => {
@@ -406,5 +461,60 @@ describe('planner', () => {
       const est = estimateTrip(jump, site('ceres-colony'), site('gateway'), START_JD, ctx)!;
       expect(est.deltaVKmS).toBeCloseTo(ctx.surfaceDv(site('ceres-colony')), 6);
     });
+  });
+
+  describe('local transfers solve one optimised arc (#64)', () => {
+    // Mars (planet → moon) and Earth (planet → moon, non-Mars) at a fixed date.
+    const cases: [string, string, string, number][] = [
+      ['chem-hauler', 'mars-colony', 'phobos-station', 2_000],
+      ['chem-tug', 'gateway', 'luna-base', 0],
+    ];
+
+    it.each(cases)(
+      '%s %s → %s: the drawn arc implies the quoted Δv',
+      (classId, fromId, toId, cargo) => {
+        const ship = cls(classId);
+        const from = site(fromId);
+        const to = site(toId);
+        const est = estimateTrip(ship, from, to, START_JD + 1, ctx, cargo)!;
+        const plan = planTrip(ship, from, to, START_JD + 1, ctx, cargo)!;
+        expect(plan).not.toBeNull();
+        expect(est.deltaVKmS).toBeCloseTo(plan.deltaVKmS, 9);
+        expect(est.arriveJd).toBe(plan.arriveJd);
+        expect(localArcDv(plan, from, to)).toBeCloseTo(plan.deltaVKmS, 6);
+      },
+    );
+
+    it('Mars Colony → Phobos Station: a full chemical hauler fits the tank', () => {
+      const hauler = cls('chem-hauler');
+      const from = site('mars-colony');
+      const to = site('phobos-station');
+      const plan = planTrip(hauler, from, to, START_JD + 1, ctx, 2_000)!;
+      expect(plan).not.toBeNull();
+      // The Hohmann quote was 5.53 while the drawn arc implied 7.07, over the 6.93 tank.
+      expect(plan.deltaVKmS).toBeGreaterThan(5.3);
+      expect(plan.deltaVKmS).toBeLessThan(5.7);
+      expect(localArcDv(plan, from, to)).toBeLessThanOrEqual(maxDeltaV(hauler, 2_000));
+    });
+
+    it.each(cases)(
+      '%s %s → %s: the conic ends at the destination body at leg.t1',
+      (classId, fromId, toId, cargo) => {
+        const plan = planTrip(cls(classId), site(fromId), site(toId), START_JD + 1, ctx, cargo)!;
+        const leg = plan.legs.find((l) => l.kind === 'conic');
+        if (!leg || leg.kind !== 'conic') throw new Error('no local conic');
+        const to = site(toId);
+        // The v0.5.0 retry bug solved a different TOF than the leg kept.
+        expect(
+          distance(
+            evaluatePlan(plan, leg.t1, eph, vec3()),
+            eph.positionAt(to.site.bodyId, leg.t1, vec3()),
+          ),
+        ).toBeLessThan(1e-3);
+        if (to.site.kind === 'surface') {
+          expect(plan.arriveJd - leg.t1).toBeCloseTo(ctx.balance.surfaceLegDays, 9);
+        }
+      },
+    );
   });
 });
