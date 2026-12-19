@@ -80,6 +80,14 @@ It rejects replica state, extra tick phases and custom controllers. External eve
 are runtime wiring. Attach observers again after restoring, and keep their callbacks free of
 world mutations for deterministic continuation.
 
+For saving to disk or browser storage, `persistence.ts` wraps `WorldSnapshot` in a versioned
+`SaveFile` envelope (`format: 'solar-systems-save'`, `version: 1`) with display metadata.
+`parseSaveFile` validates JSON syntax, format, version, metadata, config, entity tables, scheduler,
+event log, stats and controller state, returning `{ ok: false, error }` without throwing on corrupt
+or incompatible saves. Use `withSeed(scenario, seed)` to create a scenario with another integer seed
+(default `2040`). `Simulation.snapshot()` retrieves the authoritative snapshot from either inline or
+worker mode.
+
 ## Events
 
 Every state change appends a typed event (`core/events.ts` `EventPayload`) via

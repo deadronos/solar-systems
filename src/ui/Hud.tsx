@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSimulation } from '../render/index.ts';
+import type { WorldSnapshot } from '../sim/logistics/index.ts';
 import { useSelectionStore } from '../state/selectionStore.ts';
 import { useViewStore } from '../state/viewStore.ts';
 import { BodyPicker } from './BodyPicker.tsx';
@@ -96,8 +97,13 @@ function ShortcutHelp({ economy }: { economy: boolean }) {
   );
 }
 
+export interface HudProps {
+  onLoadSnapshot?: (snapshot: WorldSnapshot) => void;
+  onNewWorld?: (seed: number) => void;
+}
+
 /** DOM overlay. Reads the sim through the context API only; never touches three.js. */
-export function Hud() {
+export function Hud({ onLoadSnapshot, onNewWorld }: HudProps = {}) {
   const panelId = useId();
   const [mobilePanel, setMobilePanel] = useState<MobilePanel | null>(null);
   const economy = useSimulation().logistics !== null;
@@ -109,7 +115,7 @@ export function Hud() {
       {economy && (
         <div className="hud__top">
           <ErrorBoundary label="top bar">
-            <TopBar />
+            <TopBar onLoadSnapshot={onLoadSnapshot} onNewWorld={onNewWorld} />
           </ErrorBoundary>
         </div>
       )}

@@ -9,9 +9,16 @@ The HUD panels, how they read the simulation, and the zustand stores. Read this 
 
 ## Layout
 
-`Hud` lays out regions: top (`TopBar`, including "Watch shipment" and "Overview" actions),
+`Hud` lays out regions: top (`TopBar`, including "Watch shipment", "Overview", and "Saves" actions),
 left, right (`Inspector` / `InfoPanel` and `LayerToggles`), and bottom (`TimeControls`,
 a collapsible `?` shortcuts popover, and `EventFeed`).
+
+The `Saves` button opens `SavesDialog` (rendered via portal to `document.body` so `.topbar`'s
+`backdrop-filter` does not clip it): 5 browser `localStorage` save slots, JSON file import/export
+using the versioned save envelope (`sim/logistics/persistence.ts`), and a seed picker for starting
+a new world (defaulting to seed `2040`). Storage failures (`QuotaExceededError`, corrupt slots,
+incompatible save versions, invalid seeds) surface inline with `role="alert"`. Loading a save or
+starting a new seeded world calls `resetForNewWorld()` and replaces the `Simulation` in `App`.
 
 - **Economy mode** (`sim.logistics !== null`): `Ledgers` on the left and `Inspector` on the
   right. `LayerToggles` surfaces the four economy overlays directly and collapses the map/orrery

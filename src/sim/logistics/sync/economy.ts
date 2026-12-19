@@ -2,7 +2,7 @@ import type { BodyDefinition } from '../../data/types.ts';
 import { Ephemeris } from '../../world/ephemeris.ts';
 import { TICK_DAYS } from '../core/time.ts';
 import type { LogisticsWorld } from '../core/world.ts';
-import { createWorld } from '../createWorld.ts';
+import { createWorld, restoreWorld, snapshotWorld, type WorldSnapshot } from '../createWorld.ts';
 import type { ScenarioConfig } from '../economy/types.ts';
 import { applyDelta, createDeltaWriter, type WorldDelta } from './delta.ts';
 
@@ -26,6 +26,8 @@ export interface EconomyBackend {
   readonly failure: string | null;
   /** Ask the economy to reach `targetJd` (never goes backwards). Called once per frame. */
   advance(targetJd: number): void;
+  /** Capture a detached snapshot from the authoritative world (worker-safe). */
+  requestSnapshot(): Promise<WorldSnapshot>;
   dispose(): void;
 }
 
@@ -57,6 +59,8 @@ export interface InlineOptions {
   maxStepMs?: number;
   /** Time source for the budget (ms). Defaults to performance.now. */
   now?: () => number;
+  /** Optional snapshot to restore instead of creating a fresh world. */
+  snapshot?: WorldSnapshot;
 }
 
 /** The economy on the calling thread (tests, Node, and the fallback when workers fail). */
@@ -70,7 +74,9 @@ export class InlineEconomy implements EconomyBackend {
   readonly #now: () => number;
 
   constructor(scenario: ScenarioConfig, ephemeris: Ephemeris, options: InlineOptions = {}) {
-    this.world = createWorld(scenario, ephemeris, { controllers: true });
+    this.world = options.snapshot
+      ? restoreWorld(options.snapshot, ephemeris)
+      : createWorld(scenario, ephemeris, { controllers: true });
     this.#maxTicks = options.maxTicksPerStep ?? 400;
     this.#budgetMs = options.maxStepMs ?? 8;
     this.#now = options.now ?? (() => performance.now());
@@ -84,16 +90,34 @@ export class InlineEconomy implements EconomyBackend {
     runTicks(this.world, targetJd, this.#maxTicks, this.#budgetMs, this.#now);
   }
 
+  requestSnapshot(): Promise<WorldSnapshot> {
+    try {
+      return Promise.resolve(snapshotWorld(this.world));
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   dispose(): void {}
 }
 
 // ── Worker protocol ──────────────────────────────────────────────────────────
 
 export type ToEconomy =
-  | { type: 'init'; scenario: ScenarioConfig; catalog: readonly BodyDefinition[] }
-  | { type: 'target'; jd: number };
+  | {
+      type: 'init';
+      scenario: ScenarioConfig;
+      catalog: readonly BodyDefinition[];
+      snapshot?: WorldSnapshot;
+    }
+  | { type: 'target'; jd: number }
+  | { type: 'snapshot'; requestId: number };
 
-export type FromEconomy = { type: 'delta'; delta: WorldDelta } | { type: 'error'; message: string };
+export type FromEconomy =
+  | { type: 'delta'; delta: WorldDelta }
+  | { type: 'error'; message: string }
+  | { type: 'snapshot'; requestId: number; snapshot: WorldSnapshot }
+  | { type: 'snapshotError'; requestId: number; message: string };
 
 /** The part of `Worker` the client uses (a fake in tests). */
 export interface EconomyPort {
@@ -154,9 +178,14 @@ export function createEconomyServer(
   return (msg) => {
     if (msg.type === 'init') {
       try {
-        world = createWorld(msg.scenario, new Ephemeris(msg.catalog), { controllers: true });
-        writeDelta = createDeltaWriter(world);
+        const ephemeris = new Ephemeris(msg.catalog);
+        world = msg.snapshot
+          ? restoreWorld(msg.snapshot, ephemeris)
+          : createWorld(msg.scenario, ephemeris, { controllers: true });
+        writeDelta = createDeltaWriter(world, { fromExisting: !!msg.snapshot });
         target = world.jd;
+        lastPost = Number.NEGATIVE_INFINITY;
+        unsent = false;
         flush();
       } catch (err) {
         post({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -164,14 +193,32 @@ export function createEconomyServer(
     } else if (msg.type === 'target') {
       if (msg.jd > target) target = msg.jd;
       if (behind()) kick();
+    } else if (msg.type === 'snapshot') {
+      if (!world) {
+        post({
+          type: 'snapshotError',
+          requestId: msg.requestId,
+          message: 'Economy world is not initialized',
+        });
+        return;
+      }
+      try {
+        post({ type: 'snapshot', requestId: msg.requestId, snapshot: snapshotWorld(world) });
+      } catch (err) {
+        post({
+          type: 'snapshotError',
+          requestId: msg.requestId,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   };
 }
 
 /**
  * The economy in a Web Worker, mirrored into a replica world. The worker is spawned on the
- * first `advance`, so simulations that are created but never run (React StrictMode) cost
- * nothing.
+ * first `advance` (or snapshot request), so simulations that are created but never run
+ * (React StrictMode) cost nothing.
  */
 export class WorkerEconomy implements EconomyBackend {
   readonly kind = 'worker';
@@ -184,17 +231,28 @@ export class WorkerEconomy implements EconomyBackend {
   #disposed = false;
   #pending: WorldDelta[] = [];
   #sentTarget = Number.NEGATIVE_INFINITY;
+  #nextSnapshotId = 1;
+  #snapshotRequests = new Map<
+    number,
+    { resolve: (snapshot: WorldSnapshot) => void; reject: (err: Error) => void }
+  >();
 
   constructor(
     spawn: () => EconomyPort,
     scenario: ScenarioConfig,
     catalog: readonly BodyDefinition[],
     ephemeris: Ephemeris,
+    snapshot?: WorldSnapshot,
   ) {
     this.#spawn = spawn;
-    this.#init = { type: 'init', scenario, catalog };
+    this.#init = snapshot
+      ? { type: 'init', scenario, catalog, snapshot }
+      : { type: 'init', scenario, catalog };
     // Identical to the worker's starting state, so the UI has something to show at once.
-    this.world = createWorld(scenario, ephemeris, { controllers: false });
+    // The replica never runs controllers; it only mirrors deltas from the worker.
+    this.world = snapshot
+      ? restoreWorld(snapshot, ephemeris, { controllers: false })
+      : createWorld(scenario, ephemeris, { controllers: false });
   }
 
   get jd(): number {
@@ -213,6 +271,19 @@ export class WorkerEconomy implements EconomyBackend {
     }
   }
 
+  requestSnapshot(): Promise<WorldSnapshot> {
+    if (this.failure) return Promise.reject(new Error(this.failure));
+    if (this.#disposed) return Promise.reject(new Error('Economy worker has been disposed'));
+    if (!this.#port) this.#start();
+    if (!this.#port) return Promise.reject(new Error(this.failure ?? 'Economy worker unavailable'));
+    const requestId = this.#nextSnapshotId++;
+    return new Promise<WorldSnapshot>((resolve, reject) => {
+      this.#snapshotRequests.set(requestId, { resolve, reject });
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- a Worker, not a window
+      this.#port!.postMessage({ type: 'snapshot', requestId });
+    });
+  }
+
   #start(): void {
     try {
       const port = this.#spawn();
@@ -222,6 +293,18 @@ export class WorkerEconomy implements EconomyBackend {
         if (data.type === 'delta') {
           this.#pending.push(data.delta);
           this.started = true;
+        } else if (data.type === 'snapshot') {
+          const req = this.#snapshotRequests.get(data.requestId);
+          if (req) {
+            this.#snapshotRequests.delete(data.requestId);
+            req.resolve(data.snapshot);
+          }
+        } else if (data.type === 'snapshotError') {
+          const req = this.#snapshotRequests.get(data.requestId);
+          if (req) {
+            this.#snapshotRequests.delete(data.requestId);
+            req.reject(new Error(data.message));
+          }
         } else this.#fail(data.message);
       });
       port.addEventListener('error', (e) => {
@@ -239,8 +322,14 @@ export class WorkerEconomy implements EconomyBackend {
     }
   }
 
+  #rejectSnapshots(message: string): void {
+    for (const req of this.#snapshotRequests.values()) req.reject(new Error(message));
+    this.#snapshotRequests.clear();
+  }
+
   #fail(message: string): void {
     this.failure = message;
+    this.#rejectSnapshots(message);
     this.dispose();
   }
 
@@ -248,6 +337,7 @@ export class WorkerEconomy implements EconomyBackend {
     // Only lock out respawns once a worker has actually started; React StrictMode runs
     // cleanup before the first frame, when no worker has been spawned yet.
     if (this.#port) this.#disposed = true;
+    this.#rejectSnapshots('Economy worker has been disposed');
     this.#port?.terminate();
     this.#port = null;
   }

@@ -149,6 +149,15 @@ export class StatsRecorder {
     return this.#series.get(`${key}|${id}`) ?? [];
   }
 
+  /** Cursor matching the series already present here (e.g. after restoring a snapshot). */
+  cursor(): StatsCursor {
+    const cursor: StatsCursor = new Map();
+    for (const [key, s] of this.#series) {
+      cursor.set(key, { version: this.#versions.get(key) ?? 0, length: s.length });
+    }
+    return cursor;
+  }
+
   /** Changes since `cursor` (which is advanced), for mirroring into another recorder. */
   delta(cursor: StatsCursor): StatsDelta {
     const series: StatsDelta['series'] = [];
