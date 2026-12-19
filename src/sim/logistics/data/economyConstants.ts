@@ -36,6 +36,10 @@ export const ECONOMY_CONSTANTS: EconomyConstants = {
     stipendPerCapitaPerDay: 5,
     /** Extra stipend as a share of the colony's daily output value at base prices. */
     stipendGdpFraction: 0.05,
+    /** Treasury per head a colony keeps free of the Earth charter's dividend (credits). */
+    dividendFloorPerCapita: 100_000,
+    /** Share per year of treasury above that floor the charter takes as a dividend. */
+    dividendRatePerYear: 0.5,
     /** Minimum starting stock expressed as days of survival demand. */
     initialReserveDays: 365,
     /** Days over which to spread demand for housing materials. */
@@ -90,6 +94,8 @@ export const ECONOMY_CONSTANTS: EconomyConstants = {
     sellOrderDiscount: 0.15,
     /** Smallest sell order worth posting (tonnes). */
     minSellOrderT: 50,
+    /** A sell order is posted only if resale beats goods plus haul by this share of the cost. */
+    sellOrderMinMargin: 0.15,
   },
   industry: {
     /** Days between a settlement's investment reviews. */

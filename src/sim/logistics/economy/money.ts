@@ -12,8 +12,16 @@ import type { Company, Settlement, Ship } from './types.ts';
  *   it pays in is a source and what it takes out is a sink.
  * - `shipyard`: the Earth-made share of ship purchases (sink), and resale (source).
  * - `entrants`: seed capital of new companies.
+ * - `dividend`: the charter's share of colony treasury above a per-head floor (sink).
  */
-export const LEDGER_LINES = ['stipend', 'charter', 'earth', 'shipyard', 'entrants'] as const;
+export const LEDGER_LINES = [
+  'stipend',
+  'charter',
+  'earth',
+  'shipyard',
+  'entrants',
+  'dividend',
+] as const;
 export type LedgerLine = (typeof LEDGER_LINES)[number];
 /** Net money each line has brought into the economy since the start (negative: taken out). */
 export type Ledger = Record<LedgerLine, number>;
@@ -24,6 +32,7 @@ export const emptyLedger = (): Ledger => ({
   earth: 0,
   shipyard: 0,
   entrants: 0,
+  dividend: 0,
 });
 
 /** Record money entering (`amount > 0`) or leaving the economy on a ledger line. */

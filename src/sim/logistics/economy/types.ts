@@ -315,6 +315,8 @@ export interface EconomyConstants {
     workforceFraction: number;
     stipendPerCapitaPerDay: number;
     stipendGdpFraction: number;
+    dividendFloorPerCapita: number;
+    dividendRatePerYear: number;
     initialReserveDays: number;
     housingDemandDays: number;
     baselineGrowthWeight: number;
@@ -343,6 +345,7 @@ export interface EconomyConstants {
     sellOrderStockMultiple: number;
     sellOrderDiscount: number;
     minSellOrderT: number;
+    sellOrderMinMargin: number;
   };
   industry: {
     reviewDays: number;

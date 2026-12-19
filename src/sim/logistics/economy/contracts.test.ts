@@ -512,7 +512,17 @@ describe('contracts', () => {
       facilities: [{ recipeId: 'make_fuel', maxRatePerDay: 10 }],
       initialStock: { water: 1e5, oxygen: 1e5, food: 1e5, ice: 1e5, fuel: 20_000 },
     });
-    const w = createWorld(scenario([sellerDef]), eph);
+    const base = scenario([earth, sellerDef]);
+    const w = createWorld(
+      {
+        ...base,
+        constants: {
+          ...base.constants,
+          contracts: { ...base.constants.contracts, sellOrderMinMargin: -1 },
+        },
+      },
+      eph,
+    );
     const seller = w.settlements.get('seller')!;
     w.advanceTo(START_JD + 1);
     const order = open(w, 'fuel').find((c) => c.kind === 'export')!;
@@ -535,5 +545,28 @@ describe('contracts', () => {
     expect(order.repriceCount).toBe(3);
     expect(order.escrowCost).toBeGreaterThanOrEqual(floor - 1e-6);
     expect(seller.committed).toBeCloseTo(promised(w, 'seller'), 3);
+  });
+
+  it('posts a sell order only for goods a carrier could resell at a profit after hauling', () => {
+    const outpost = (good: 'water' | 'electronics') =>
+      colony({
+        id: 'outpost',
+        site: { bodyId: 'ceres', kind: 'surface' },
+        population: 100,
+        facilities: [],
+        initialStock: { water: 1e5, oxygen: 1e5, food: 1e5, [good]: 1e6 },
+      });
+    const sellOrders = (good: 'water' | 'electronics') => {
+      const w = createWorld(scenario([earth, outpost(good)]), eph);
+      const e = w.settlements.get('outpost')!.market[good];
+      e.productionPerDay = 100;
+      e.consumptionPerDay = 1;
+      e.targetStock = 1_000;
+      w.advanceTo(START_JD + 1);
+      return open(w, good).filter((c) => c.kind === 'export' && c.settlementId === 'outpost');
+    };
+    // Haulage from Ceres to Earth dwarfs what a tonne of water is worth; electronics pay.
+    expect(sellOrders('water')).toHaveLength(0);
+    expect(sellOrders('electronics')).toHaveLength(1);
   });
 });

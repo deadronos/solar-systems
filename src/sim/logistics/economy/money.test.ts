@@ -174,9 +174,18 @@ describe('money flows', () => {
   });
 });
 
+/** Sell orders regardless of the haul-profit gate, which these tests don't exercise. */
+const ungated = (settlements: SettlementDef[], companies: CompanyDef[] = []): ScenarioConfig => {
+  const s = scenario(settlements, companies);
+  return {
+    ...s,
+    constants: { ...s.constants, contracts: { ...s.constants.contracts, sellOrderMinMargin: -1 } },
+  };
+};
+
 describe('sell orders', () => {
   it('a producer with surplus offers it once, reserving the goods', () => {
-    const w = createWorld(scenario([earth, colony(), farm]), eph);
+    const w = createWorld(ungated([earth, colony(), farm]), eph);
     const stock0 = w.settlements.get('farm')!.market.food.stock;
     w.advanceTo(START_JD + 3);
     const offers = [...w.contracts.values()].filter((c) => c.kind === 'export');
@@ -192,7 +201,7 @@ describe('sell orders', () => {
   });
 
   it('loading pays the seller and hands the goods to the carrier', () => {
-    const w = createWorld(scenario([earth, colony(), farm], [company('farm')]), eph);
+    const w = createWorld(ungated([earth, colony(), farm], [company('farm')]), eph);
     const supply0 = moneySupply(w);
     w.advanceTo(START_JD + 1);
     const offer = [...w.contracts.values()].find((c) => c.kind === 'export')!;
@@ -216,7 +225,7 @@ describe('sell orders', () => {
   });
 
   it('expiry returns the goods; an accepted order fines the carrier to the seller', () => {
-    const w = createWorld(scenario([earth, colony(), farm], [company('farm')]), eph);
+    const w = createWorld(ungated([earth, colony(), farm], [company('farm')]), eph);
     w.advanceTo(START_JD + 1);
     const offer = [...w.contracts.values()].find((c) => c.kind === 'export')!;
     const ship = [...w.ships.values()][0]!;
@@ -229,5 +238,29 @@ describe('sell orders', () => {
     expect(seller.market.food.stock).toBeCloseTo(stock + offer.qty, 6);
     expect(seller.treasury - cash).toBeCloseTo(offer.escrowCost * C.contracts.penaltyFraction, 3);
     expect(ship.contractId).toBeNull();
+  });
+
+  it('the charter takes a dividend only from treasury above the per-head floor', () => {
+    const floor = (pop: number) => C.population.dividendFloorPerCapita * pop;
+    // A tiny colony sitting on far more than its floor pays; a big poor one does not.
+    const rich = createWorld(
+      ungated([earth, colony({ id: 'rich', population: 100, treasury: 1e9 })]),
+      eph,
+    );
+    const supply0 = moneySupply(rich);
+    rich.advanceTo(START_JD + 30);
+    const paid = -rich.ledger.dividend;
+    expect(paid).toBeGreaterThan(0);
+    const richCol = rich.settlements.get('rich')!;
+    expect(richCol.treasury).toBeGreaterThan(floor(richCol.population));
+    expectConserved(rich, supply0);
+
+    const modest = createWorld(
+      ungated([earth, colony({ id: 'modest', treasury: 500_000_000 })]),
+      eph,
+    );
+    modest.advanceTo(START_JD + 30);
+    expect(500_000_000).toBeLessThan(floor(10_000));
+    expect(modest.ledger.dividend).toBe(0);
   });
 });
