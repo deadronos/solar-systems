@@ -52,6 +52,15 @@ export type EventPayload =
       reward: number;
     }
   | {
+      type: 'ContractRepriced';
+      contractId: string;
+      settlementId: string;
+      kind: 'delivery' | 'freight' | 'export';
+      good: string;
+      from: number;
+      to: number;
+    }
+  | {
       type: 'ContractExpired';
       contractId: string;
       settlementId: string;

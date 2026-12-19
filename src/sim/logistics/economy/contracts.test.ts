@@ -423,4 +423,117 @@ describe('contracts', () => {
     expect(freight!.qty).toBeGreaterThanOrEqual(1);
     expect(freight!.escrowCost + freight!.reward).toBeLessThanOrEqual(col.treasury + 1e-6);
   });
+
+  it('reprices untaken non-survival delivery orders as local price rises and pauses in shortage', () => {
+    const w = createWorld(scenario([colony({ treasury: 500_000_000 })]), eph);
+    const col = w.settlements.get('col')!;
+    col.market.electronics.stock = 0;
+    col.market.electronics.price = w.goods.get('electronics')!.basePrice * 0.5;
+    w.advanceTo(START_JD + 1);
+    const order = open(w, 'electronics').find((c) => c.kind === 'delivery')!;
+    expect(order).toBeDefined();
+    const reward0 = order.reward;
+    const unit0 = order.unitReward!;
+
+    // Local price climbs while the order remains open (no carriers).
+    w.advanceTo(START_JD + 15);
+    expect(order.status).toBe('open');
+    expect(order.reward).toBeGreaterThan(reward0 * 1.1);
+    expect(order.unitReward).toBeGreaterThan(unit0);
+    expect(col.committed).toBeCloseTo(promised(w), 3);
+    expect(w.events.forEntity(order.id, 20).some((e) => e.type === 'ContractRepriced')).toBe(true);
+
+    // During a survival shortage, non-survival orders stop repricing.
+    col.market.food.stock = 0;
+    col.satisfaction.survival = 0.5;
+    col.inShortage = true;
+    const pausedReward = order.reward;
+    col.market.electronics.price = w.goods.get('electronics')!.basePrice * 4;
+    w.advanceTo(START_JD + 50);
+    expect(order.reward).toBe(pausedReward);
+    expect(col.committed).toBeCloseTo(promised(w), 3);
+  });
+
+  it('bumps haul fees on stale non-survival delivery and freight orders up to the cap', () => {
+    // Delivery with a flat local price (already at the cap) still gets periodic fee bumps.
+    const w = createWorld(scenario([colony({ treasury: 1_000_000_000 })]), eph);
+    const col = w.settlements.get('col')!;
+    col.market.electronics.stock = 0;
+    col.market.electronics.price = w.goods.get('electronics')!.basePrice * 4;
+    w.advanceTo(START_JD + 1);
+    const order = open(w, 'electronics').find((c) => c.kind === 'delivery')!;
+    expect(order).toBeDefined();
+    const reward0 = order.reward;
+    const unit0 = order.unitReward!;
+
+    // No bump before 30 days.
+    w.advanceTo(START_JD + 25);
+    expect(order.reward).toBe(reward0);
+
+    // Keep stock empty so price stays flat at clamp max; haul fee bumps every 30 days.
+    w.advanceTo(START_JD + 32);
+    expect(order.reward).toBeGreaterThan(reward0);
+    expect(order.unitReward).toBe(unit0);
+    expect(order.repriceCount).toBe(1);
+    expect(col.committed).toBeCloseTo(promised(w), 3);
+
+    // Advance past 3 intervals (capped at 3 bumps).
+    w.advanceTo(START_JD + 115);
+    expect(order.status).toBe('open');
+    expect(order.repriceCount).toBe(3);
+    expect(col.committed).toBeCloseTo(promised(w), 3);
+
+    // Freight order also bumps its fee after 30 days without altering escrowCost.
+    const farm = colony({
+      id: 'farm',
+      site: { bodyId: 'phobos', kind: 'surface' },
+      population: 100,
+      facilities: [{ recipeId: 'make_electronics', maxRatePerDay: 50 }],
+      initialStock: { rare_metals: 1e5, steel: 1e5, electronics: 10_000 },
+    });
+    const wf = createWorld(scenario([earth, colony({ treasury: 1_000_000_000 }), farm]), eph);
+    const buyer = wf.settlements.get('col')!;
+    buyer.market.electronics.stock = 0;
+    wf.advanceTo(START_JD + 1);
+    const freight = open(wf, 'electronics').find((c) => c.kind === 'freight')!;
+    expect(freight).toBeDefined();
+    const fReward0 = freight.reward;
+    const fEscrow0 = freight.escrowCost;
+    wf.advanceTo(START_JD + 32);
+    expect(freight.reward).toBeCloseTo(fReward0 * 1.25, 3);
+    expect(freight.escrowCost).toBe(fEscrow0);
+    expect(freight.repriceCount).toBe(1);
+    expect(buyer.committed).toBeCloseTo(promised(wf), 3);
+  });
+
+  it('marks down stale sell orders periodically down to the price floor', () => {
+    const sellerDef = colony({
+      id: 'seller',
+      facilities: [{ recipeId: 'make_fuel', maxRatePerDay: 10 }],
+      initialStock: { water: 1e5, oxygen: 1e5, food: 1e5, ice: 1e5, fuel: 20_000 },
+    });
+    const w = createWorld(scenario([sellerDef]), eph);
+    const seller = w.settlements.get('seller')!;
+    w.advanceTo(START_JD + 1);
+    const order = open(w, 'fuel').find((c) => c.kind === 'export')!;
+    expect(order).toBeDefined();
+    const price0 = order.escrowCost;
+    const floor =
+      w.goods.get('fuel')!.basePrice * w.constants.markets.priceClampMin * 0.5 * order.qty;
+
+    w.advanceTo(START_JD + 25);
+    expect(order.escrowCost).toBe(price0);
+
+    w.advanceTo(START_JD + 32);
+    expect(order.escrowCost).toBeLessThan(price0);
+    expect(order.escrowCost).toBeGreaterThanOrEqual(floor - 1e-6);
+    expect(order.repriceCount).toBe(1);
+    expect(seller.committed).toBeCloseTo(promised(w, 'seller'), 3);
+    expect(w.events.forEntity(order.id, 10).some((e) => e.type === 'ContractRepriced')).toBe(true);
+
+    w.advanceTo(START_JD + 110);
+    expect(order.repriceCount).toBe(3);
+    expect(order.escrowCost).toBeGreaterThanOrEqual(floor - 1e-6);
+    expect(seller.committed).toBeCloseTo(promised(w, 'seller'), 3);
+  });
 });

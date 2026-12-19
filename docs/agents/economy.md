@@ -241,9 +241,16 @@ falls below `contracts.postThreshold` times the desired level (half by default):
   `sellOrderDiscount` below its ask. The goods are reserved. The carrier pays `escrowCost`
   on `LoadContractCargo`, which completes the order (`SellOrderFilled`) and makes the goods
   ordinary cargo. Sell orders are not inbound supply and owe nothing (`outstanding` = 0).
-- **Repricing:** each day an open (untaken) survival delivery order whose goods value
-  (`unitReward`: local price plus premium) has risen by more than 10% is raised to the current
-  value, within `orderBudget`. Only the goods part moves; the haul part keeps its escalation.
+- **Repricing:** each day open (untaken) orders are adjusted so stale orders clear instead of
+  expiring (#15, #129), emitting `ContractRepriced`:
+  - Open **delivery** orders (survival and non-survival) whose goods value (`unitReward`: local
+    price plus premium) has risen by more than 10% are raised to the current value, within
+    `orderBudget` (non-survival orders pause while the settlement is in a survival shortage).
+    Only the goods part moves; the haul part keeps its escalation.
+  - Stale non-survival **delivery** and **freight** orders bump their haul fee by 1.25× every
+    30 days while open (up to 3 times), within `orderBudget` and paused during shortages.
+  - Stale **sell orders** (`export`) mark their price down by 20% every 30 days (also tracking
+    a falling local ask, up to 3 times), floored at 0.5 × `priceClampMin` × base price.
 - Unfilled buy orders expire and are reposted with fees raised by 1.5× per expiry (capped at 8× by default).
   Accepted contracts that expire, or are abandoned, fine the carrier `penaltyFraction` of the
   reward (of the price, for sell orders), paid to the settlement that posted the order.
@@ -291,5 +298,4 @@ later.
 ## Known gaps (documented, not drift)
 
 Colony money holds roughly steady in total (#11), but it still pools at Ceres (the shipyard
-colony and the largest exporter). Most sell orders expire unfilled. Settlements don't reprice
-non-survival orders.
+colony and the largest exporter). Most sell orders expire unfilled.

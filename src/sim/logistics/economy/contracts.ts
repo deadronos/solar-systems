@@ -178,30 +178,129 @@ function deliveryReward(
   );
 }
 
-/** Raise an open order's reward only when the fresh price beats it by this factor. */
+/** Raise an open delivery order's goods value only when the fresh price beats it by this factor. */
 const REPRICE_ABOVE = 1.1;
+/** Days an open order sits untaken before a periodic fee bump or markdown. */
+const ORDER_REPRICE_INTERVAL_DAYS = 30;
+/** Most periodic fee bumps or markdowns applied to a single open order. */
+const MAX_ORDER_REPRICES = 3;
+/** Per-interval multiplier on an open non-survival buy order's haul fee. */
+const BUY_REPRICE_STEP = 1.25;
+/** Per-interval price multiplier on an open sell order (20% markdown). */
+const SELL_MARKDOWN_FACTOR = 0.8;
+/** Floor multiplier below basePrice × priceClampMin for marked-down sell orders. */
+const SELL_FLOOR_FACTOR = 0.5;
 
 /**
- * An open survival order nobody has taken follows its settlement's price up: the goods part
- * of the reward is raised to the current local price plus premium, if the settlement can
- * afford it. Rewards used to be fixed when posted, so an order placed in a glut sat
- * unaccepted for years while its colony ran out of food (#15). The haul part is left alone,
- * or freight escalation would compound across every open order.
+ * Keep open (untaken) orders aligned with the market so stale orders clear instead of
+ * expiring (#15, #129):
+ *
+ * - Delivery orders follow their settlement's rising local price up (goods part only, so
+ *   freight escalation cannot compound), within `orderBudget`. Non-survival orders pause
+ *   while the settlement is in a survival shortage.
+ * - Stale non-survival delivery and freight orders bump their haul fee every
+ *   `ORDER_REPRICE_INTERVAL_DAYS` (up to `MAX_ORDER_REPRICES` times), within `orderBudget`.
+ * - Stale sell orders mark their price down every `ORDER_REPRICE_INTERVAL_DAYS` (also
+ *   tracking a falling local ask), floored above `SELL_FLOOR_FACTOR × priceClampMin × base`.
  */
 function repriceOpenOrders(world: LogisticsWorld): void {
   for (const id of sortedIds(world.contracts)) {
     const c = world.contracts.get(id)!;
-    if (c.kind !== 'delivery' || c.status !== 'open' || c.unitReward === undefined) continue;
-    if (world.goods.get(c.good)?.category !== 'survival') continue;
-    const buyer = world.settlements.get(c.settlementId);
-    if (!buyer || buyer.isDeepMarket) continue;
-    const unit = deliveryUnitReward(world, buyer, c.good);
-    if (unit <= c.unitReward * REPRICE_ABOVE) continue;
-    const raise = Math.min((unit - c.unitReward) * c.qty, orderBudget(world, buyer, c.good));
-    if (!(raise > 0)) continue;
-    c.reward += raise;
-    c.unitReward += raise / c.qty;
-    commit(buyer, raise);
+    if (c.status !== 'open') continue;
+    const owner = world.settlements.get(c.settlementId);
+    if (!owner || owner.isDeepMarket) continue;
+
+    if (c.kind === 'export') {
+      if (
+        world.jd - (c.lastRepricedJd ?? c.postedJd) < ORDER_REPRICE_INTERVAL_DAYS ||
+        (c.repriceCount ?? 0) >= MAX_ORDER_REPRICES
+      ) {
+        continue;
+      }
+      const e = owner.market[c.good];
+      const base = world.goods.get(c.good)?.basePrice ?? 0;
+      const floor = base * world.constants.markets.priceClampMin * SELL_FLOOR_FACTOR * c.qty;
+      const currentDiscounted =
+        askPrice(e, world.constants.markets) *
+        (1 - world.constants.contracts.sellOrderDiscount) *
+        c.qty;
+      const target = Math.max(
+        floor,
+        Math.min(c.escrowCost * SELL_MARKDOWN_FACTOR, currentDiscounted),
+      );
+      c.lastRepricedJd = world.jd;
+      if (target < c.escrowCost - 1e-6) {
+        const from = c.escrowCost;
+        c.escrowCost = target;
+        c.repriceCount = (c.repriceCount ?? 0) + 1;
+        world.events.append(world.jd, {
+          type: 'ContractRepriced',
+          contractId: c.id,
+          settlementId: c.settlementId,
+          kind: c.kind,
+          good: c.good,
+          from,
+          to: c.escrowCost,
+        });
+      }
+      continue;
+    }
+
+    const survival = world.goods.get(c.good)?.category === 'survival';
+    if (!survival && owner.inShortage) continue;
+
+    if (c.kind === 'delivery' && c.unitReward !== undefined) {
+      const unit = deliveryUnitReward(world, owner, c.good);
+      if (unit > c.unitReward * REPRICE_ABOVE) {
+        const raise = Math.min((unit - c.unitReward) * c.qty, orderBudget(world, owner, c.good));
+        if (raise > 0) {
+          const from = c.reward;
+          c.reward += raise;
+          c.unitReward += raise / c.qty;
+          commit(owner, raise);
+          world.events.append(world.jd, {
+            type: 'ContractRepriced',
+            contractId: c.id,
+            settlementId: c.settlementId,
+            kind: c.kind,
+            good: c.good,
+            from,
+            to: c.reward,
+          });
+          continue;
+        }
+      }
+    }
+
+    // Periodic haul-fee bump for stale non-survival buy orders (delivery and freight).
+    if (survival) continue;
+    if (
+      world.jd - (c.lastRepricedJd ?? c.postedJd) < ORDER_REPRICE_INTERVAL_DAYS ||
+      (c.repriceCount ?? 0) >= MAX_ORDER_REPRICES
+    ) {
+      continue;
+    }
+    const baseFee =
+      c.kind === 'delivery' && c.unitReward !== undefined
+        ? Math.max(0, c.reward - c.unitReward * c.qty) || c.reward
+        : c.reward;
+    const raise = Math.min(baseFee * (BUY_REPRICE_STEP - 1), orderBudget(world, owner, c.good));
+    c.lastRepricedJd = world.jd;
+    if (raise > 0) {
+      const from = c.reward;
+      c.reward += raise;
+      commit(owner, raise);
+      c.repriceCount = (c.repriceCount ?? 0) + 1;
+      world.events.append(world.jd, {
+        type: 'ContractRepriced',
+        contractId: c.id,
+        settlementId: c.settlementId,
+        kind: c.kind,
+        good: c.good,
+        from,
+        to: c.reward,
+      });
+    }
   }
 }
 
