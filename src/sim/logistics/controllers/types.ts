@@ -50,8 +50,14 @@ export interface CompanyView {
   /**
    * Tonnes of a good aboard other companies' ships bound for a settlement (in transit or
    * waiting to depart): public tracking data, like real-world AIS. Excludes own ships.
+   * When `arriveJd` is given, counts only ships arriving on or before `arriveJd`.
    */
-  inbound(settlementId: string, good: GoodId): number;
+  inbound(settlementId: string, good: GoodId, arriveJd?: number): number;
+  /**
+   * Tonnes of a good soft-booked to a settlement by other companies' accepted (not yet
+   * loaded) delivery and freight contracts, excluding cargo already counted in `inbound`.
+   */
+  bookedInbound(settlementId: string, good: GoodId): number;
   /** Tonnes the settlement will still buy. */
   demandRoom(settlementId: string, good: GoodId): number;
   /** Trip estimate for one of the company's ships carrying `cargoT` (default: what is aboard). */

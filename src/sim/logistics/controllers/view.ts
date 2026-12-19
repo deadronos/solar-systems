@@ -45,21 +45,46 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
   let shipsCached: ReturnType<CompanyView['ships']> | null = null;
   let openContractsCached: ReturnType<CompanyView['openContracts']> | null = null;
   // Rivals' cargo bound for each settlement, built on first use (one pass over all ships).
-  let inbound: Map<string, Partial<Record<GoodId, number>>> | null = null;
+  type ArrivalEntry = { arriveJd: number; qty: number };
+  let inbound: Map<string, Partial<Record<GoodId, ArrivalEntry[]>>> | null = null;
   const buildInbound = () => {
-    const m = new Map<string, Partial<Record<GoodId, number>>>();
-    for (const ship of world.ships.values()) {
+    const m = new Map<string, Partial<Record<GoodId, ArrivalEntry[]>>>();
+    for (const id of sortedIds(world.ships)) {
+      const ship = world.ships.get(id)!;
       if (ship.companyId === companyId || !ship.plan) continue;
       if (ship.state !== 'in_transit' && ship.state !== 'waiting') continue;
       const to = ship.plan.toSiteId;
+      const arriveJd = ship.plan.arriveJd;
       let row = m.get(to);
       for (const g of Object.keys(ship.cargo) as GoodId[]) {
         const q = ship.cargo[g] ?? 0;
         if (q <= 0) continue;
         row ??= {};
-        row[g] = (row[g] ?? 0) + q;
+        (row[g] ??= []).push({ arriveJd, qty: q });
       }
       if (row) m.set(to, row);
+    }
+    return m;
+  };
+  // Rivals' accepted (not yet loaded) buy contracts: soft-booked inbound demand.
+  let booked: Map<string, Partial<Record<GoodId, number>>> | null = null;
+  const buildBooked = () => {
+    const m = new Map<string, Partial<Record<GoodId, number>>>();
+    for (const id of sortedIds(world.contracts)) {
+      const ct = world.contracts.get(id)!;
+      if (ct.status !== 'accepted' || ct.kind === 'export' || ct.companyId === companyId) continue;
+      const ship = ct.shipId ? world.ships.get(ct.shipId) : undefined;
+      const countedInInbound =
+        ship &&
+        (ship.state === 'in_transit' || ship.state === 'waiting') &&
+        ship.plan?.toSiteId === ct.settlementId
+          ? (ship.cargo[ct.good] ?? 0)
+          : 0;
+      const qty = Math.max(0, ct.qty - countedInInbound);
+      if (qty <= 0) continue;
+      let row = m.get(ct.settlementId);
+      if (!row) m.set(ct.settlementId, (row = {}));
+      row[ct.good] = (row[ct.good] ?? 0) + qty;
     }
     return m;
   };
@@ -105,7 +130,16 @@ export function createCompanyView(world: LogisticsWorld, companyId: string): Com
       const s = site(sid);
       return quoteSell(world, s, good, qty, availableFunds(s), s.isDeepMarket ? 0 : incomingT);
     },
-    inbound: (sid, good) => (inbound ??= buildInbound()).get(sid)?.[good] ?? 0,
+    inbound: (sid, good, arriveJd) => {
+      const entries = (inbound ??= buildInbound()).get(sid)?.[good];
+      if (!entries) return 0;
+      let total = 0;
+      for (const e of entries) {
+        if (arriveJd === undefined || e.arriveJd <= arriveJd) total += e.qty;
+      }
+      return total;
+    },
+    bookedInbound: (sid, good) => (booked ??= buildBooked()).get(sid)?.[good] ?? 0,
     demandRoom: (sid, good) => {
       const s = site(sid);
       return s.isDeepMarket ? Number.POSITIVE_INFINITY : maxBuyQty(s.market[good], c.markets);
