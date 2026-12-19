@@ -281,9 +281,13 @@ export interface Contract {
   late: boolean;
   /**
    * Delivery: the per-tonne goods value the reward was last priced at (local price plus
-   * premium). Open survival orders are repriced as it rises. Absent in old snapshots.
+   * premium). Open delivery orders are repriced as it rises. Absent in old snapshots.
    */
   unitReward?: number;
+  /** Date of the last periodic repricing (fee bump or markdown). Absent in old snapshots. */
+  lastRepricedJd?: number;
+  /** Number of periodic fee bumps or markdowns applied while open. Absent in old snapshots. */
+  repriceCount?: number;
 }
 
 export interface EconomyConstants {

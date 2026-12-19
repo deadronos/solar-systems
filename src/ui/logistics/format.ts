@@ -50,6 +50,10 @@ export function describeEvent(e: LogisticsEvent, name: (id: string) => string): 
       return `${name(e.companyId)} took the ${name(e.settlementId)} order with ${name(e.shipId)}`;
     case 'ContractCompleted':
       return `${name(e.shipId)} delivered ${fmtTonnes(e.qty)} ${fmtGood(e.good)} to ${name(e.settlementId)} (+${fmtMoney(e.reward)})`;
+    case 'ContractRepriced':
+      return e.kind === 'export'
+        ? `${name(e.settlementId)} marked down ${fmtGood(e.good)}: ${fmtMoney(e.from)} → ${fmtMoney(e.to)}`
+        : `${name(e.settlementId)} raised its ${e.kind} offer for ${fmtGood(e.good)}: ${fmtMoney(e.from)} → ${fmtMoney(e.to)}`;
     case 'ContractExpired':
       return `An order from ${name(e.settlementId)} expired${e.penalty > 0 && e.companyId ? ` — ${name(e.companyId)} fined ${fmtMoney(e.penalty)}` : ''}`;
     case 'ContractAbandoned':
