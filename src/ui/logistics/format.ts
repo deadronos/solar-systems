@@ -78,6 +78,8 @@ export function describeEvent(e: LogisticsEvent, name: (id: string) => string): 
       return `${name(e.settlementId)} ${e.isNew ? 'opened' : 'expanded'} ${recipeName(e.recipeId)} (${e.ratePerDay.toFixed(1)}/day)`;
     case 'InvestmentAbandoned':
       return `${name(e.settlementId)} gave up on ${recipeName(e.recipeId)}: the build kit never arrived`;
+    case 'FacilityRetired':
+      return `${name(e.settlementId)} retired ${recipeName(e.recipeId)} (${e.ratePerDay.toFixed(1)}/day, ${fmtMoney(e.salvageValue)} salvage)`;
     case 'HousingExpanded':
       return `${name(e.settlementId)} expanded housing to ${e.capacity.toLocaleString('en-US')}`;
     case 'CompanyFounded':

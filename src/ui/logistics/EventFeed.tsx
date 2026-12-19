@@ -34,6 +34,7 @@ const GROUPS: Record<Exclude<Group, 'all'>, EventType[]> = {
     'InvestmentDecision',
     'FacilityBuilt',
     'InvestmentAbandoned',
+    'FacilityRetired',
   ],
 };
 /** Noise kept out of the feed by default. */

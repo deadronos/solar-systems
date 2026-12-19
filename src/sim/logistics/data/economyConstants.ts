@@ -127,6 +127,12 @@ export const ECONOMY_CONSTANTS: EconomyConstants = {
     minRatePerDay: 0.1,
     /** Days of the people's survival needs that industry may not use as inputs. */
     survivalInputReserveDays: 60,
+    /** Consecutive idle days before a non-life-support facility is demolished. */
+    retireIdleDays: 365,
+    /** Utilisation below which a facility counts as idle for retirement. */
+    retireUtilisation: 0.05,
+    /** Share of a demolished facility's build kit recovered as salvage stock. */
+    salvageFraction: 0.5,
   },
   ships: {
     dockingFee: 5_000,

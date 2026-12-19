@@ -146,6 +146,15 @@ export type EventPayload =
       isNew: boolean;
     }
   | { type: 'InvestmentAbandoned'; settlementId: string; recipeId: string }
+  | {
+      type: 'FacilityRetired';
+      settlementId: string;
+      recipeId: string;
+      /** Capacity demolished, batches per day. */
+      ratePerDay: number;
+      /** Local market value of salvaged build-kit materials. */
+      salvageValue: number;
+    }
   | { type: 'CompanyFounded'; companyId: string }
   | { type: 'CompanyInDistress'; companyId: string; cash: number }
   | { type: 'CompanyRecovered'; companyId: string; cash: number }

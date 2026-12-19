@@ -21,9 +21,80 @@ export function runInvestment(world: LogisticsWorld, dtDays: number): void {
   for (const id of sortedIds(world.settlements)) {
     const s = world.settlements.get(id)!;
     if (s.isDeepMarket) continue;
+    if (review) retireIdleFacilities(world, s);
     if (s.project) advanceProject(world, s, s.project, dtDays);
     else if (review) startProject(world, s);
   }
+}
+
+/**
+ * Recipes in `s` that produce survival goods or transitively supply inputs to them
+ * (e.g. `harvest_ice` feeding `melt_ice`), protected from automatic retirement.
+ */
+function protectedLifeSupportRecipes(world: LogisticsWorld, s: Settlement): Set<string> {
+  const protectedIds = new Set<string>();
+  const neededInputs = new Set<GoodId>();
+  for (const f of s.facilities) {
+    const recipe = world.recipes.get(f.recipeId);
+    if (!recipe || !producesSurvival(world, recipe)) continue;
+    protectedIds.add(recipe.id);
+    for (const i of recipe.inputs) neededInputs.add(i.good);
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const f of s.facilities) {
+      if (protectedIds.has(f.recipeId)) continue;
+      const recipe = world.recipes.get(f.recipeId);
+      if (!recipe || !recipe.outputs.some((o) => neededInputs.has(o.good))) continue;
+      protectedIds.add(recipe.id);
+      for (const i of recipe.inputs) neededInputs.add(i.good);
+      changed = true;
+    }
+  }
+  return protectedIds;
+}
+
+/**
+ * Demolish non-life-support facilities that stayed idle beyond `industry.retireIdleDays`,
+ * returning a fraction of their build kit to stock and freeing their workers.
+ */
+export function retireIdleFacilities(world: LogisticsWorld, s: Settlement): void {
+  const c = world.constants.industry;
+  if (!(c.retireIdleDays > 0) || s.facilities.length === 0) return;
+  const protectedIds = protectedLifeSupportRecipes(world, s);
+  const kept = [];
+  let removed = false;
+  for (const f of s.facilities) {
+    const recipe = world.recipes.get(f.recipeId);
+    const idle =
+      recipe !== undefined &&
+      !protectedIds.has(f.recipeId) &&
+      (f.idleDays ?? 0) >= c.retireIdleDays &&
+      (f.utilisation ?? 0) < c.retireUtilisation;
+    if (!idle) {
+      kept.push(f);
+      continue;
+    }
+    removed = true;
+    const workers = f.maxRatePerDay * recipe.workersPerUnitPerDay;
+    let salvageValue = 0;
+    for (const k of c.kitPerWorker) {
+      const qty = Math.floor(k.qty * workers * c.salvageFraction);
+      if (qty <= 0) continue;
+      s.market[k.good].stock += qty;
+      salvageValue += qty * s.market[k.good].price;
+    }
+    world.events.append(world.jd, {
+      type: 'FacilityRetired',
+      settlementId: s.id,
+      recipeId: f.recipeId,
+      ratePerDay: f.maxRatePerDay,
+      salvageValue,
+    });
+  }
+  // Replace the array reference so production's WeakMap facility-order cache invalidates.
+  if (removed) s.facilities = kept;
 }
 
 function advanceProject(
