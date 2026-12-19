@@ -49,7 +49,9 @@ test('desktop overview collapses map layers, clusters sites, opens shortcuts, an
     .filter({ hasText: /\d+ sites/ })
     .first();
   await expect(cluster).toBeVisible();
-  await cluster.click();
+  // The cluster marker moves continuously with the map, so Playwright's
+  // stability check never passes and a normal click times out (CI flake).
+  await cluster.click({ force: true });
   await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeEnabled();
   await page.keyboard.press('h');
   await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeDisabled();
