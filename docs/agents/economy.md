@@ -238,7 +238,10 @@ falls below `contracts.postThreshold` times the desired level (half by default):
 - **Delivery**: the carrier sources the goods anywhere; the buyer pays the reward on delivery.
 - **Sell order** (`kind: 'export'`): a producer with stock above `sellOrderStockMultiple` ×
   target offers the excess (at most one live order per good, ≥ `minSellOrderT`) at
-  `sellOrderDiscount` below its ask. The goods are reserved. The carrier pays `escrowCost`
+  `sellOrderDiscount` below its ask, **only if** some buyer with room and funds would pay
+  carriers at least `sellOrderMinMargin` of their total cost (goods plus the cheapest tier 1–2
+  haul) above the offer. Cheap bulk goods (water, ice, regolith) from far away fail this, so
+  no order is posted that could only expire (#127). The goods are reserved. The carrier pays `escrowCost`
   on `LoadContractCargo`, which completes the order (`SellOrderFilled`) and makes the goods
   ordinary cargo. Sell orders are not inbound supply and owe nothing (`outstanding` = 0).
 - **Repricing:** each day open (untaken) orders are adjusted so stale orders clear instead of
@@ -271,7 +274,10 @@ Money inside the economy is company cash plus colony treasuries (`moneySupply`).
 payment between them goes through `economy/money.ts` (`companyPays`, `creditSettlement`,
 `buyShip`), so money only appears or disappears on a **ledger line** (`world.ledger`, kept in
 snapshots): `stipend`, `charter` (export bounty), `earth` (trade with a deep market), `shipyard`
-(the Earth-made share of new ships, and resale) and `entrants` (seed capital). The soak test
+(the Earth-made share of new ships, and resale), `entrants` (seed capital) and `dividend` (the
+charter's share of treasury above `population.dividendFloorPerCapita` per head, taken at
+`dividendRatePerYear`; committed money is never touched). The dividend keeps a small colony that
+exports to Earth from hoarding money it can't spend (#127). The soak test
 checks `moneySupply − start == ledgerTotal(ledger)` at every step. Any new payment path must use
 the helpers: paying a deep market directly would break the invariant.
 
@@ -294,8 +300,3 @@ Where money goes:
 `bankrupt`: accepted contracts reopen, loaded freight is lost and the buyer refunded, and
 ships are removed (in-flight ones on arrival). A new entrant spawns `companies.entrantDelayDays`
 later.
-
-## Known gaps (documented, not drift)
-
-Colony money holds roughly steady in total (#11), but it still pools at Ceres (the shipyard
-colony and the largest exporter). Most sell orders expire unfilled.

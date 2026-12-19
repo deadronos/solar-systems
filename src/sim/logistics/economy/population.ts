@@ -19,6 +19,13 @@ export function runPopulation(s: Settlement, world: LogisticsWorld, dtDays: numb
   const stipend = (c.stipendPerCapitaPerDay * pop + c.stipendGdpFraction * gdpPerDay) * dtDays;
   external(world, 'stipend', stipend);
   creditSettlement(world, s, stipend);
+  // Dividend: the charter takes a share of money a small colony cannot put to work (#127).
+  const spare = s.treasury - s.committed - c.dividendFloorPerCapita * pop;
+  if (spare > 0) {
+    const dividend = spare * Math.min(1, (c.dividendRatePerYear * dtDays) / 365.25);
+    external(world, 'dividend', -dividend);
+    creditSettlement(world, s, -dividend);
+  }
   if (pop <= 0) return;
 
   const k = Math.min(1, dtDays / c.satisfactionEmaDays);

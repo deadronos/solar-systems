@@ -21,6 +21,14 @@ export interface SoakResult {
 export const MAX_STARVING_DAYS = 365;
 /** Max share of worker-weighted capacity allowed to remain idle past the retirement threshold. */
 export const MAX_IDLE_CAPACITY_SHARE = 0.25;
+/** Colony treasury per head may reach this many times the dividend floor. */
+const WEALTH_CAP_FLOORS = 3;
+/** A colony's share of all colony money may exceed its share of the population by this much. */
+const MAX_CASH_OVER_POPULATION_SHARE = 0.25;
+/** Share of closed sell orders that must have filled. */
+const MIN_SELL_FILL_SHARE = 0.3;
+/** Share that must have filled, or expired only after a markdown. */
+const MIN_SELL_FILL_OR_REPRICED_SHARE = 0.5;
 
 export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
   const w = createWorld(scenario, new Ephemeris(DEFAULT_CATALOG), { controllers: true });
@@ -40,9 +48,25 @@ export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
   const colonyCash0 = colonyCash();
   // Buy orders posted per year: the inter-colony market must not collapse (#11).
   const buyOrders = Array.from({ length: years }, () => 0);
+  const sellOrders = new Set<string>();
+  const repriced = new Set<string>();
+  let sellFilled = 0;
+  let sellExpired = 0;
+  let sellExpiredRepriced = 0;
+  let maxWealthPerCapita = 0;
+  let maxWealthSettlement = '';
   w.events.subscribe((e) => {
     if (e.type === 'ContractPosted' && e.kind !== 'export') {
       buyOrders[Math.min(years - 1, Math.floor((e.jd - t0) / 365))]!++;
+    }
+    // Sell orders: each must end filled, or expire only after the seller repriced it (#127).
+    if (e.type === 'ContractPosted' && e.kind === 'export') sellOrders.add(e.contractId);
+    else if (e.type === 'ContractRepriced' && sellOrders.has(e.contractId))
+      repriced.add(e.contractId);
+    else if (e.type === 'SellOrderFilled') sellFilled++;
+    else if (e.type === 'ContractExpired' && sellOrders.has(e.contractId)) {
+      sellExpired++;
+      if (repriced.has(e.contractId)) sellExpiredRepriced++;
     }
   });
 
@@ -73,6 +97,10 @@ export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
         fail('committed', `${s.id} committed ${s.committed}, contracts owe ${owed}`);
       if (s.committed > s.treasury + 1e-6)
         fail('overcommitted', `${s.id} committed ${s.committed} > treasury ${s.treasury}`);
+      if (s.population > 0 && s.treasury / s.population > maxWealthPerCapita) {
+        maxWealthPerCapita = s.treasury / s.population;
+        maxWealthSettlement = s.id;
+      }
       if (s.satisfaction.survival < population.emigrationThreshold) {
         if (!starvingSince.has(s.id)) starvingSince.set(s.id, w.jd);
         const d = w.jd - starvingSince.get(s.id)!;
@@ -117,6 +145,35 @@ export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
     fail('colony cash', `colony money ${colonyCash()} ≤ 40% of ${colonyCash0}`);
   const lastTwo = buyOrders[years - 2]! + buyOrders[years - 1]!;
   if (lastTwo < 20) fail('buy orders', `${lastTwo} buy orders in the last two years`);
+  // Colony money doesn't pool in one place (#127): per head within a few times the dividend
+  // floor, and none holds far more than its share of the people would.
+  const wealthCap = WEALTH_CAP_FLOORS * population.dividendFloorPerCapita;
+  if (maxWealthPerCapita > wealthCap)
+    fail(
+      'wealth',
+      `${maxWealthSettlement} held ${Math.round(maxWealthPerCapita)}/head > ${wealthCap}`,
+    );
+  const colonies = [...w.settlements.values()].filter((s) => !s.isDeepMarket);
+  const colonyPop = colonies.reduce((a, s) => a + s.population, 0);
+  for (const s of colonies) {
+    const surplus = s.treasury / colonyCash() - s.population / colonyPop;
+    if (surplus > MAX_CASH_OVER_POPULATION_SHARE)
+      fail(
+        'pooling',
+        `${s.id} holds ${Math.round((s.treasury / colonyCash()) * 100)}% of colony money`,
+      );
+  }
+  // Most sell orders fill, and nearly all that expire were marked down first.
+  const sellClosed = sellFilled + sellExpired;
+  if (sellClosed >= 50) {
+    if (sellFilled < MIN_SELL_FILL_SHARE * sellClosed)
+      fail('sell fill', `${sellFilled} of ${sellClosed} sell orders filled`);
+    if (sellFilled + sellExpiredRepriced < MIN_SELL_FILL_OR_REPRICED_SHARE * sellClosed)
+      fail(
+        'sell reprice',
+        `${sellExpiredRepriced} of ${sellExpired} expired sell orders were repriced`,
+      );
+  }
   const active = [...w.companies.values()].filter((co) => co.status !== 'bankrupt').length;
   if (active < 3) fail('companies', `${active} active companies`);
   const mars = w.settlements.get('mars-colony')!.population;

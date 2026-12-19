@@ -4,6 +4,7 @@ import type { LogisticsWorld } from '../core/world.ts';
 import { penaltyFor } from '../core/commands.ts';
 import {
   askPrice,
+  maxBuyQty,
   quoteBuy,
   quoteSell,
   recordDeepTrade,
@@ -460,6 +461,41 @@ function shuttleSurplus(world: LogisticsWorld, seller: Settlement, good: GoodId)
 }
 
 /**
+ * Whether a carrier could profit from buying `qty` tonnes at `unitPrice` and hauling them to
+ * some buyer that has the room and funds for them: the best resale (the deep market's bid, or
+ * a colony's) less the goods and the cheapest haul must clear `sellOrderMinMargin` of the
+ * carrier's total cost. Cheap bulk goods (water, ice, regolith) never do from far away.
+ */
+function sellOrderClears(
+  world: LogisticsWorld,
+  seller: Settlement,
+  good: GoodId,
+  qty: number,
+  unitPrice: number,
+): boolean {
+  const c = world.constants.contracts;
+  for (const id of sortedIds(world.settlements)) {
+    if (id === seller.id) continue;
+    const buyer = world.settlements.get(id)!;
+    const e = buyer.market[good];
+    if (!buyer.isDeepMarket && qty > maxBuyQty(e, world.constants.markets)) continue;
+    const bid = quoteSell(
+      world,
+      buyer,
+      good,
+      qty,
+      buyer.isDeepMarket ? Number.POSITIVE_INFINITY : availableFunds(buyer),
+    );
+    if (!(bid > unitPrice)) continue;
+    const trip = tripCostAndDays(world, seller, buyer, qty);
+    if (!trip) continue;
+    const cost = unitPrice * qty + trip.cost;
+    if ((bid - unitPrice) * qty - trip.cost >= c.sellOrderMinMargin * cost) return true;
+  }
+  return false;
+}
+
+/**
  * A producer offers stock above `sellOrderStockMultiple` × target to carriers at a discount
  * (a sell order), at most one live order per good. The goods are reserved until it ends.
  */
@@ -479,6 +515,9 @@ function postSellOrder(
   );
   if (qty < c.minSellOrderT) return;
   const unitPrice = askPrice(e, world.constants.markets) * (1 - c.sellOrderDiscount);
+  // Don't offer goods no carrier could resell at a profit after hauling (#127): they only
+  // lock up stock for the order's life and then expire.
+  if (!sellOrderClears(world, seller, good, qty, unitPrice)) return;
   e.stock -= qty;
   addContract(world, {
     escrowCost: unitPrice * qty,
