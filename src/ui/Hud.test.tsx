@@ -38,6 +38,25 @@ function catchUpEconomy(sim: Simulation, days: number) {
   for (let i = 0; i < 1_000 && sim.logistics!.jd < sim.clock.jd; i++) sim.step(0);
 }
 
+/** Render `<Hud />` and wait for lazy-loaded economy panels to resolve. */
+async function renderEconomyHud(
+  root: ReturnType<typeof createRoot>,
+  sim: Simulation,
+  container: HTMLElement,
+) {
+  await act(async () => {
+    root.render(
+      <SimulationProvider sim={sim}>
+        <Hud />
+      </SimulationProvider>,
+    );
+  });
+  await vi.waitFor(() => {
+    expect(container.querySelector('.topbar__action')).not.toBeNull();
+    expect(container.querySelector('[role=tab]')).not.toBeNull();
+  });
+}
+
 describe('HUD overview hierarchy and shipment jump', () => {
   it('starts with economy-first layer defaults', () => {
     expect(useSelectionStore.getState().overlays.allTrajectories).toBe(true);
@@ -89,7 +108,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
     }
   });
 
-  it('cycles through active shipments and follows them via Watch shipment', () => {
+  it('cycles through active shipments and follows them via Watch shipment', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
     // Advance a few days so ships have active flight plans.
@@ -112,13 +131,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);
     try {
-      act(() =>
-        root.render(
-          <SimulationProvider sim={sim}>
-            <Hud />
-          </SimulationProvider>,
-        ),
-      );
+      await renderEconomyHud(root, sim, container);
       const watchBtn = container.querySelector<HTMLButtonElement>('.topbar__action')!;
       expect(watchBtn.disabled).toBe(false);
       expect(watchBtn.textContent).toMatch(/Watch shipment/);
@@ -151,7 +164,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
     }
   });
 
-  it('sorts in-flight ships first and supports one-tap follow in the Ships ledger', () => {
+  it('sorts in-flight ships first and supports one-tap follow in the Ships ledger', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
     catchUpEconomy(sim, 5);
@@ -159,13 +172,7 @@ describe('HUD overview hierarchy and shipment jump', () => {
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);
     try {
-      act(() =>
-        root.render(
-          <SimulationProvider sim={sim}>
-            <Hud />
-          </SimulationProvider>,
-        ),
-      );
+      await renderEconomyHud(root, sim, container);
       const shipsTab = [...container.querySelectorAll<HTMLButtonElement>('[role=tab]')].find(
         (t) => t.textContent === 'Ships',
       )!;
@@ -192,19 +199,13 @@ describe('HUD overview hierarchy and shipment jump', () => {
     }
   });
 
-  it('ignores OS/browser modifier combos and editable targets in TopBar and TimeControls', () => {
+  it('ignores OS/browser modifier combos and editable targets in TopBar and TimeControls', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const sim = new Simulation({ scenario: DEFAULT_SCENARIO });
     const container = document.body.appendChild(document.createElement('div'));
     const root = createRoot(container);
     try {
-      act(() =>
-        root.render(
-          <SimulationProvider sim={sim}>
-            <Hud />
-          </SimulationProvider>,
-        ),
-      );
+      await renderEconomyHud(root, sim, container);
 
       act(() => {
         useSelectionStore.getState().select({ kind: 'body', id: 'earth' });

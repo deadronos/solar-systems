@@ -95,13 +95,16 @@ describe('SavesDialog via Hud TopBar', () => {
     const root = createRoot(container);
 
     try {
-      act(() => {
+      await act(async () => {
         useSelectionStore.getState().select({ kind: 'body', id: 'earth' });
         root.render(
           <SimulationProvider sim={sim}>
             <Hud onLoadSnapshot={onLoadSnapshot} onNewWorld={onNewWorld} />
           </SimulationProvider>,
         );
+      });
+      await vi.waitFor(() => {
+        expect(container.querySelector('.topbar__action--saves')).not.toBeNull();
       });
 
       const savesBtn = container.querySelector<HTMLButtonElement>('.topbar__action--saves')!;
