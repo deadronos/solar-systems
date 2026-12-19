@@ -9,6 +9,7 @@ import { SETTLEMENTS } from '../data/settlements.ts';
 import { outputValue } from './investment.ts';
 import { industrialStockLimit, recordOfftake, updateMarket } from './markets.ts';
 import { runProduction } from './production.ts';
+import { ledgerTotal, moneySupply } from './money.ts';
 import type { ScenarioConfig, SettlementDef } from './types.ts';
 
 const eph = new Ephemeris(DEFAULT_CATALOG);
@@ -261,5 +262,107 @@ describe('maintenance and the life-support reserve', () => {
       (e) => e.type === 'InvestmentDecision' && e.recipeId === 'harvest_ice',
     );
     expect(started).toBeDefined();
+  });
+});
+
+describe('facility retirement (#128)', () => {
+  it('demolishes an unprofitable idle facility, salvages build kit, and releases workers', () => {
+    const w = createWorld(
+      scenario(
+        colony({
+          facilities: [{ recipeId: 'smelt_steel', maxRatePerDay: 50 }],
+          initialStock: { water: 1e6, oxygen: 1e6, food: 1e6, steel: 0, machinery: 0 },
+          deposits: [],
+        }),
+      ),
+      eph,
+    );
+    const log = record(w);
+    const supply0 = moneySupply(w);
+    const s = w.settlements.get('col')!;
+    const recipe = w.recipes.get('smelt_steel')!;
+    // Keep ore at zero so the steel mill stays idle; zero steel/machinery prevents new builds.
+    const days = C.industry.retireIdleDays + C.industry.reviewDays;
+    for (let d = 0; d < days; d++) {
+      s.market.ore.stock = 0;
+      w.advanceTo(START_JD + d + 1);
+    }
+    const retired = log.find((e) => e.type === 'FacilityRetired' && e.recipeId === 'smelt_steel');
+    expect(retired).toBeDefined();
+    expect(s.facilities.some((f) => f.recipeId === 'smelt_steel')).toBe(false);
+    if (retired?.type !== 'FacilityRetired') return;
+    expect(retired.salvageValue).toBeGreaterThan(0);
+    const workers = retired.ratePerDay * recipe.workersPerUnitPerDay;
+    const expectedSteel = Math.floor(
+      C.industry.kitPerWorker.find((k) => k.good === 'steel')!.qty *
+        workers *
+        C.industry.salvageFraction,
+    );
+    const expectedMach = Math.floor(
+      C.industry.kitPerWorker.find((k) => k.good === 'machinery')!.qty *
+        workers *
+        C.industry.salvageFraction,
+    );
+    expect(s.market.steel.stock).toBeCloseTo(expectedSteel, 5);
+    expect(s.market.machinery.stock).toBeCloseTo(expectedMach, 5);
+    expect(s.idleWorkers ?? 0).toBeCloseTo(s.population * C.population.workforceFraction, 0);
+    expect(moneySupply(w) - supply0).toBeCloseTo(ledgerTotal(w.ledger), 0);
+  });
+
+  it('resets idle tracking when a facility resumes running', () => {
+    const w = createWorld(
+      scenario(
+        colony({
+          facilities: [{ recipeId: 'smelt_steel', maxRatePerDay: 10 }],
+          initialStock: { water: 1e6, oxygen: 1e6, food: 1e6, ore: 0, fuel: 1000, machinery: 1e4 },
+          deposits: [],
+        }),
+      ),
+      eph,
+    );
+    const s = w.settlements.get('col')!;
+    const f = s.facilities[0]!;
+    f.utilisation = 0;
+    f.idleDays = C.industry.retireIdleDays - 1;
+    s.market.ore.stock = 100;
+    s.market.ore.price = 10;
+    s.market.fuel.price = 10;
+    s.market.steel.price = 10_000;
+    s.market.steel.stock = 0;
+    runProduction(s, w, 0.25);
+    expect(f.idleDays).toBe(0);
+  });
+
+  it('protects life-support facilities and their local upstream inputs from retirement', () => {
+    const w = createWorld(
+      scenario(
+        colony({
+          facilities: [
+            { recipeId: 'harvest_ice', maxRatePerDay: 10 },
+            { recipeId: 'melt_ice', maxRatePerDay: 10 },
+            { recipeId: 'grow_food', maxRatePerDay: 10 },
+            { recipeId: 'make_fuel', maxRatePerDay: 10 },
+          ],
+          initialStock: { water: 1e6, oxygen: 1e6, food: 1e6, ice: 1e6, fuel: 1e6, machinery: 1e4 },
+          deposits: [],
+        }),
+      ),
+      eph,
+    );
+    const log = record(w);
+    const s = w.settlements.get('col')!;
+    for (const f of s.facilities) {
+      f.utilisation = 0;
+      f.idleDays = C.industry.retireIdleDays + 10;
+    }
+    w.advanceTo(START_JD + C.industry.reviewDays);
+    expect(s.facilities.map((f) => f.recipeId).toSorted()).toEqual([
+      'grow_food',
+      'harvest_ice',
+      'melt_ice',
+    ]);
+    expect(log.filter((e) => e.type === 'FacilityRetired').map((e) => e.recipeId)).toEqual([
+      'make_fuel',
+    ]);
   });
 });

@@ -19,12 +19,14 @@ export interface SoakResult {
 
 /** Days of survival shortage a colony may suffer at a stretch. */
 export const MAX_STARVING_DAYS = 365;
+/** Max share of worker-weighted capacity allowed to remain idle past the retirement threshold. */
+export const MAX_IDLE_CAPACITY_SHARE = 0.25;
 
 export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
   const w = createWorld(scenario, new Ephemeris(DEFAULT_CATALOG), { controllers: true });
   const t0 = scenario.startJd;
   const marsStart = w.settlements.get('mars-colony')!.population;
-  const { markets, population } = w.constants;
+  const { industry, markets, population } = w.constants;
   const violations = new Map<string, string>();
   const fail = (kind: string, detail: string) => {
     if (!violations.has(kind)) violations.set(kind, `day ${Math.round(w.jd - t0)}: ${detail}`);
@@ -84,6 +86,27 @@ export function runSoak(scenario: ScenarioConfig, years = 20): SoakResult {
     }
     for (const co of w.companies.values())
       if (!Number.isFinite(co.cash)) fail('company cash', `${co.id} cash ${co.cash}`);
+    // Persistently idle capacity stays bounded: retirement clears dead industry (#128).
+    let totalCap = 0;
+    let staleIdleCap = 0;
+    for (const s of w.settlements.values()) {
+      if (s.isDeepMarket) continue;
+      for (const f of s.facilities) {
+        const recipe = w.recipes.get(f.recipeId);
+        if (!recipe) continue;
+        const cap = f.maxRatePerDay * recipe.workersPerUnitPerDay;
+        totalCap += cap;
+        if ((f.idleDays ?? 0) >= industry.retireIdleDays + industry.reviewDays) {
+          staleIdleCap += cap;
+        }
+      }
+    }
+    if (totalCap > 0 && staleIdleCap / totalCap > MAX_IDLE_CAPACITY_SHARE) {
+      fail(
+        'idle capacity',
+        `stale idle capacity ${((staleIdleCap / totalCap) * 100).toFixed(1)}% > ${MAX_IDLE_CAPACITY_SHARE * 100}%`,
+      );
+    }
     // Money is conserved: every change in the supply is booked on a ledger line.
     const drift = moneySupply(w) - supply0 - ledgerTotal(w.ledger);
     if (Math.abs(drift) >= 1) fail('money', `money drift ${drift}`);

@@ -152,7 +152,9 @@ the command returns `false`. Validation checks ownership, docking, cash, stock a
     stock threshold plus the larger of `industry.exportBufferOrders` full orders or a buffer
     for observed outbound volume. This lets producers build stock before their first sale. Life support keeps priority and is
     exempt from the industrial limit.
-  - Each facility keeps a rolling `utilisation`; `idleWorkers` records unemployment.
+  - Each facility keeps a rolling `utilisation` and consecutive `idleDays` (reset whenever
+    utilisation or the current tick's rate reaches `industry.retireUtilisation`); `idleWorkers`
+    records unemployment.
 - **Population** (`population.ts`):
   - Consumes survival, basic and comfort needs, and updates satisfaction EMAs.
   - Grows, or emigrates below the survival threshold (people leave; nobody dies).
@@ -195,6 +197,13 @@ The chosen project (`settlement.project`) emits `InvestmentDecision` with a plai
 kit is added to demand over `kitDemandDays`, so the settlement imports it through ordinary
 buy orders. When the kit is in stock it is consumed and `FacilityBuilt` fires. After
 `projectTimeoutDays` without the kit, `InvestmentAbandoned`.
+
+On each review day (`industry.reviewDays`), non-life-support facilities that have stayed below
+`industry.retireUtilisation` for at least `industry.retireIdleDays` consecutive days are
+demolished (`retireIdleFacilities`), emitting `FacilityRetired`. Facilities producing survival
+goods or transitively supplying inputs to local survival-producing facilities are protected.
+Demolition releases the facility's workers and returns `industry.salvageFraction` of its
+`kitPerWorker` steel and machinery directly to stock (preserving money conservation).
 
 ## Contracts (orders) and settlement money
 
@@ -274,6 +283,5 @@ later.
 ## Known gaps (documented, not drift)
 
 Colony money holds roughly steady in total (#11), but it still pools at Ceres (the shipyard
-colony and the largest exporter). Most sell orders expire unfilled. Investment only adds
-capacity; unprofitable industry idles but is never demolished. Settlements don't reprice
+colony and the largest exporter). Most sell orders expire unfilled. Settlements don't reprice
 non-survival orders.

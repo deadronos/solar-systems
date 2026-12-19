@@ -49,6 +49,8 @@ export interface Facility {
   maxRatePerDay: number;
   /** Rolling share of capacity actually run (absent until the first production tick). */
   utilisation?: number;
+  /** Consecutive days below `industry.retireUtilisation` (absent in older snapshots). */
+  idleDays?: number;
 }
 
 /** A facility a settlement is building or expanding, waiting for its build kit (#14). */
@@ -355,6 +357,9 @@ export interface EconomyConstants {
     wearPerYear: number;
     minRatePerDay: number;
     survivalInputReserveDays: number;
+    retireIdleDays: number;
+    retireUtilisation: number;
+    salvageFraction: number;
   };
   ships: {
     dockingFee: number;

@@ -42,6 +42,14 @@ export function runProduction(s: Settlement, world: LogisticsWorld, dtDays: numb
   const reserve = lifeSupportReserve(s, world);
   const prices = unitPrices(s, world);
   const surplus = survivalSurplus(s, world);
+  const retireUtil = world.constants.industry.retireUtilisation;
+  const trackIdle = (f: Facility, lifeSupport: boolean, used: number) => {
+    if (!lifeSupport && used < retireUtil && (f.utilisation ?? 0) < retireUtil) {
+      f.idleDays = (f.idleDays ?? 0) + dtDays;
+    } else {
+      f.idleDays = 0;
+    }
+  };
   // Life support first: recipes that output survival goods get workers and inputs first.
   for (const f of survivalFirstOrder(s, world)) {
     const recipe = world.recipes.get(f.recipeId);
@@ -51,6 +59,7 @@ export function runProduction(s: Settlement, world: LogisticsWorld, dtDays: numb
     // Industry idles, and stops asking for inputs, while its output is worth less than them.
     if (!lifeSupport && !pays(recipe, prices)) {
       f.utilisation = f.utilisation === undefined ? 0 : f.utilisation * (1 - k);
+      trackIdle(f, false, 0);
       continue;
     }
     const usable = (good: GoodId) =>
@@ -83,6 +92,7 @@ export function runProduction(s: Settlement, world: LogisticsWorld, dtDays: numb
     }
     const used = rate > 0 ? rate / f.maxRatePerDay : 0;
     f.utilisation = f.utilisation === undefined ? used : f.utilisation + (used - f.utilisation) * k;
+    trackIdle(f, lifeSupport, used);
     if (!(rate > 0)) continue;
     for (const i of recipe.inputs) {
       s.market[i.good].stock = Math.max(0, s.market[i.good].stock - rate * i.qty * dtDays);
