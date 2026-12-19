@@ -166,6 +166,77 @@ describe('AiBrain', () => {
       const room = createCompanyView(withRivalCargo(0), 'ai').demandRoom('col', 'electronics');
       expect(buys(Math.ceil(room / 0.9) + 1)).toHaveLength(0);
     });
+
+    it('filters rival inbound cargo by arrival date (#130)', () => {
+      const w = withRivalCargo(120);
+      const rivalShip = [...w.ships.values()].find((s) => s.companyId === 'rival')!;
+      const rivalArrive = rivalShip.plan!.arriveJd;
+      const view = createCompanyView(w, 'ai');
+      expect(view.inbound('col', 'electronics', rivalArrive - 1)).toBe(0);
+      expect(view.inbound('col', 'electronics', rivalArrive)).toBe(120);
+      expect(view.inbound('col', 'electronics', rivalArrive + 1)).toBe(120);
+    });
+
+    it('still takes a trade when a rival arrives later than our ship (#130)', () => {
+      const w = withRivalCargo(10_000);
+      const rivalShip = [...w.ships.values()].find((s) => s.companyId === 'rival')!;
+      rivalShip.plan!.arriveJd = w.jd + 500;
+      const cmds = new AiBrain().decide(createCompanyView(w, 'ai'), [{ kind: 'periodic' }]);
+      expect(cmds.some((c) => c.type === 'BuyCargo' && c.good === 'electronics')).toBe(true);
+    });
+
+    it('soft-books accepted rival buy contracts without double-counting loaded cargo (#130)', () => {
+      const rival = company({ id: 'rival', personalityId: 'bulk' });
+      const w = createWorld(scenario([company(), rival]), eph);
+      const rivalShip = [...w.ships.values()].find((s) => s.companyId === 'rival')!;
+      const room = createCompanyView(w, 'ai').demandRoom('col', 'electronics');
+      const qty = Math.ceil(room / 0.9) + 1;
+      w.contracts.set('c-booked', {
+        id: 'c-booked',
+        kind: 'delivery',
+        settlementId: 'col',
+        pickupSettlementId: null,
+        good: 'electronics',
+        qty,
+        reward: 1e8,
+        postedJd: w.jd,
+        deadlineJd: w.jd + 120,
+        status: 'accepted',
+        companyId: 'rival',
+        shipId: rivalShip.id,
+        escrowCost: 0,
+        late: false,
+      });
+      const bookedView = createCompanyView(w, 'ai');
+      expect(bookedView.bookedInbound('col', 'electronics')).toBe(qty);
+      expect(bookedView.inbound('col', 'electronics')).toBe(0);
+      expect(
+        new AiBrain()
+          .decide(bookedView, [{ kind: 'periodic' }])
+          .some((c) => c.type === 'BuyCargo' && c.good === 'electronics'),
+      ).toBe(false);
+
+      // Once loaded and bound for `col`, the cargo moves from bookedInbound to inbound.
+      const plan = w.nav.estimateCached(
+        w.shipClassOf(rivalShip),
+        w.settlements.get('earth-exchange')!,
+        w.settlements.get('col')!,
+        w.jd,
+      )!;
+      rivalShip.state = 'in_transit';
+      rivalShip.siteId = null;
+      rivalShip.cargo = { electronics: qty };
+      rivalShip.plan = {
+        ...plan,
+        classId: rivalShip.classId,
+        fromSiteId: 'earth-exchange',
+        toSiteId: 'col',
+        legs: [],
+      };
+      const loadedView = createCompanyView(w, 'ai');
+      expect(loadedView.bookedInbound('col', 'electronics')).toBe(0);
+      expect(loadedView.inbound('col', 'electronics')).toBe(qty);
+    });
   });
 
   it('discounts long trades by risk aversion', () => {

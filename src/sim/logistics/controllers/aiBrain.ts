@@ -37,9 +37,11 @@ interface ShipDecision {
 
 /** Top raw opportunities that get a (more expensive) trip estimate. */
 const TOP_K = 6;
-/** Open contracts per decision that get trip estimates, ranked by a travel-free profit. */
+/** Raw trade cap when early-arriving rivals filter out top-ranked pairs. */
+const RAW_CHECK_LIMIT = TOP_K * 2;
 /** Load sizes tried for a trade, as fractions of the most the ship and market allow. */
 const LOAD_FRACTIONS = [1, 0.5, 0.25];
+/** Open contracts per decision that get trip estimates, ranked by a travel-free profit. */
 const CONTRACT_TOP_K = 8;
 
 /** Expected profit after discounting revenue for price risk over the trip length. */
@@ -281,11 +283,13 @@ export class AiBrain implements CompanyController {
     good: GoodId,
     qty: number,
     exclude: string,
+    arriveJd?: number,
+    includeInTransit = true,
   ): { id: string; bid: number } | null {
     let best: { id: string; bid: number } | null = null;
     for (const s of view.settlements()) {
       if (s.id === exclude) continue;
-      const incoming = this.#incoming(view, s.id, good);
+      const incoming = this.#incoming(view, s.id, good, arriveJd, includeInTransit);
       if (view.demandRoom(s.id, good) - incoming < qty) continue;
       const bid = view.bid(s.id, good, qty, incoming);
       if (bid > 0 && (!best || bid > best.bid)) best = { id: s.id, bid };
@@ -502,8 +506,9 @@ export class AiBrain implements CompanyController {
         if (maxQty < Math.max(1, cls.cargoT * view.ai.minLoadFraction)) continue;
         for (const dest of view.settlements()) {
           if (dest.id === source.id) continue;
-          const incoming = this.#incoming(view, dest.id, g);
-          const room = Math.floor(Math.min(maxQty, view.demandRoom(dest.id, g) - incoming));
+          // Exclude in-transit rivals until the trip estimate gives our arrival date (#130).
+          const preIncoming = this.#incoming(view, dest.id, g, undefined, false);
+          const room = Math.floor(Math.min(maxQty, view.demandRoom(dest.id, g) - preIncoming));
           const minLoad = Math.max(1, cls.cargoT * view.ai.minLoadFraction);
           // Prices slip along the curve, so a smaller load can earn more than a full one.
           let best: { qty: number; ask: number; bid: number; margin: number } | null = null;
@@ -511,7 +516,7 @@ export class AiBrain implements CompanyController {
             const qty = Math.floor(room * f);
             if (qty < minLoad) break;
             const ask = view.ask(source.id, g, qty);
-            const bid = view.bid(dest.id, g, qty, incoming);
+            const bid = view.bid(dest.id, g, qty, preIncoming);
             if (bid <= ask * (1 + p.minMarginPct)) continue;
             const margin = (bid - ask) * qty * (reposition ? view.ai.repositionMarginWeight : 1);
             if (!best || margin > best.margin) best = { qty, ask, bid, margin };
@@ -521,7 +526,10 @@ export class AiBrain implements CompanyController {
       }
     }
     raw.sort((a, b) => b.margin - a.margin || a.good.localeCompare(b.good));
-    for (const r of raw.slice(0, TOP_K)) {
+    const minLoad = Math.max(1, cls.cargoT * view.ai.minLoadFraction);
+    let tradeAdded = 0;
+    for (const r of raw.slice(0, RAW_CHECK_LIMIT)) {
+      if (tradeAdded >= TOP_K) break;
       const legs: [string, string][] =
         r.source === here
           ? [[here, r.dest]]
@@ -531,15 +539,23 @@ export class AiBrain implements CompanyController {
             ];
       const trip = this.#legs(view, ship, legs, r.qty);
       if (!trip) continue;
-      const cost = r.ask * r.qty + trip.cost;
+      // Weight only rivals arriving on or before our ship (plus soft-booked contracts).
+      const incoming = this.#incoming(view, r.dest, r.good, view.jd + trip.days);
+      const qty = Math.floor(Math.min(r.qty, view.demandRoom(r.dest, r.good) - incoming));
+      if (qty < minLoad) continue;
+      const ask = qty === r.qty ? r.ask : view.ask(r.source, r.good, qty);
+      const bid = view.bid(r.dest, r.good, qty, incoming);
+      if (bid <= ask * (1 + p.minMarginPct)) continue;
+      const cost = ask * qty + trip.cost;
       const profit = riskAdjustedProfit(
-        r.bid * r.qty,
+        bid * qty,
         cost,
         trip.days,
         p.riskAversion,
         view.ai.riskHorizonDays,
       );
       if (profit <= p.minMarginPct * cost) continue;
+      tradeAdded++;
       const score =
         (profit / Math.max(trip.days, 0.5)) *
         (1 - view.ai.contractBiasScale * p.contractVsTradeBias) *
@@ -549,15 +565,15 @@ export class AiBrain implements CompanyController {
       cands.push({
         score,
         label: () =>
-          `Trade: ${r.good} ${srcName} ${fmtMoney(r.ask)}/t → ${dstName} ${fmtMoney(r.bid)}/t (+${fmtMoney(profit)} est.)`,
+          `Trade: ${r.good} ${srcName} ${fmtMoney(ask)}/t → ${dstName} ${fmtMoney(bid)}/t (+${fmtMoney(profit)} est.)`,
         execute: (decision) => {
           const job: Job = {
             kind: 'trade',
             good: r.good,
-            qty: r.qty,
+            qty,
             sourceId: r.source,
             destId: r.dest,
-            buyPrice: r.ask,
+            buyPrice: ask,
           };
           this.#jobs.set(ship.id, job);
           if (r.source === here) {
@@ -620,7 +636,7 @@ export class AiBrain implements CompanyController {
     const here = ship.siteId!;
     const p = view.personality;
     if (c.escrowCost > cash) return null;
-    const buyer = this.#bestBuyer(view, c.good, c.qty, c.settlementId);
+    const buyer = this.#bestBuyer(view, c.good, c.qty, c.settlementId, undefined, false);
     if (!buyer) return null;
     const toSeller =
       here === c.settlementId ? null : this.#legs(view, ship, [[here, c.settlementId]]);
@@ -635,9 +651,14 @@ export class AiBrain implements CompanyController {
           ];
     const trip = this.#legs(view, ship, legs, c.qty);
     if (!trip) return null;
+    // Re-price the buyer after rival ships arriving on or before our ship (#130).
+    const incoming = this.#incoming(view, buyer.id, c.good, view.jd + trip.days);
+    if (view.demandRoom(buyer.id, c.good) - incoming < c.qty) return null;
+    const bid = view.bid(buyer.id, c.good, c.qty, incoming);
+    if (!(bid > 0)) return null;
     const cost = c.escrowCost + trip.cost;
     const profit = riskAdjustedProfit(
-      buyer.bid * c.qty,
+      bid * c.qty,
       cost,
       trip.days,
       p.riskAversion,
@@ -716,15 +737,24 @@ export class AiBrain implements CompanyController {
 
   /**
    * Tonnes of a good expected to land at `dest` ahead of this company's next sale: its own
-   * trade jobs bound there, plus the personality's share of rivals' inbound cargo (#16).
+   * trade jobs bound there, plus the personality's share of rivals' soft-booked buy contracts
+   * and (when `includeInTransit`) inbound cargo arriving on or before `arriveJd` (#16, #130).
    */
-  #incoming(view: CompanyView, dest: string, good: GoodId): number {
+  #incoming(
+    view: CompanyView,
+    dest: string,
+    good: GoodId,
+    arriveJd?: number,
+    includeInTransit = true,
+  ): number {
     let own = 0;
     for (const j of this.#jobs.values()) {
       if (j.kind === 'trade' && j.destId === dest && j.good === good) own += j.qty;
     }
     const weight = view.personality.competitionWeight ?? view.ai.defaultCompetitionWeight;
-    return own + weight * view.inbound(dest, good);
+    const rivalBooked = view.bookedInbound(dest, good);
+    const rivalCargo = includeInTransit ? view.inbound(dest, good, arriveJd) : 0;
+    return own + weight * (rivalCargo + rivalBooked);
   }
 
   #spare(view: CompanyView, siteId: string, good: GoodId): number {

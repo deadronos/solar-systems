@@ -25,8 +25,11 @@ interface CompanyController {
 - **`CompanyView`** (`createCompanyView`) is a company-scoped window: own ships, settlements,
   open contracts, market quotes (`ask(…, qty)`, `bid(…, qty)`, `demandRoom`; both price
   the whole order along the curve, see `quoteBuy` / `quoteSell` in [economy.md](economy.md)), trip estimates, fuel prices and
-  the scenario docking fee. `inbound(settlement, good)` is public tracking data: tonnes aboard
-  _other_ companies' ships bound there (in transit or waiting to depart). `bid(…, incomingT)`
+  the scenario docking fee. `inbound(settlement, good, arriveJd?)` is public tracking data: tonnes
+  aboard _other_ companies' ships bound there (in transit or waiting to depart), optionally
+  filtered to those arriving on or before `arriveJd`. `bookedInbound(settlement, good)` returns
+  rivals' soft-booked inbound supply from accepted (not yet loaded) delivery and freight
+  contracts, excluding cargo already counted in `inbound`. `bid(…, incomingT)`
   prices a sale after `incomingT` more tonnes have landed (equal to the plain bid at 0). The view also exposes a read-only copy of the scenario AI policy
   and the source stock reserve fraction shared with contract posting.
   Quotes use the same functions as command validation, so a decision made on the view matches
@@ -76,11 +79,14 @@ To add a command: add a union member to `Command`, a `case` in `apply()` that va
   - Trades come from here, or after repositioning to a cheap source. Because prices slip, each
     pair tries full, half and quarter loads (`LOAD_FRACTIONS`) and keeps the biggest raw
     margin. The top 6 raw margins get a real trip estimate.
-  - **Competition (#16):** at every destination the AI expects `#incoming` tonnes to land
-    first: its own trade jobs bound there plus `competitionWeight` × rivals' `inbound`
-    (`ai.defaultCompetitionWeight` if unset). That cuts the demand room it plans for and
-    prices the sale with `bid(…, incoming)`, for trades, sell-order buyers and rerouted
-    leftovers. Arbitrageurs weight rivals most (0.9), frontier outfitters least (0.3).
+  - **Competition (#16, #130):** at every destination the AI expects `#incoming` tonnes to land
+    first: its own trade jobs bound there plus `competitionWeight` × (rivals' `inbound` arriving
+    on or before our ship's estimated `arriveJd`, plus `bookedInbound` from rivals' accepted
+    delivery and freight contracts). In the pre-trip shortlist, in-transit rival ships are
+    deferred until the trip estimate gives an arrival date, so slow ships do not block faster
+    ones. That cuts the demand room it plans for and prices the sale with `bid(…, incoming)`,
+    for trades, sell-order buyers and rerouted leftovers. Arbitrageurs weight rivals most (0.9),
+    frontier outfitters least (0.3).
   - The score is profit per day, weighted by the company's personality (`contractVsTradeBias`,
     `riskAversion`, `regionBias`, `preferredGoods`, `minMarginPct`, `competitionWeight`).
 - The AI builds intent labels lazily for the chosen plan. It emits the final label once,
@@ -99,5 +105,5 @@ To add a command: add a union member to `Command`, a `case` in `apply()` that va
 
 ## Known gaps (documented, not drift)
 
-- Competition ignores arrival times: a rival landing after this ship counts the same as one
-  landing before it, scaled only by `competitionWeight`. No soft demand booking either (#16).
+- Soft demand booking covers accepted buy contracts and loaded inbound ships, but empty ships
+  repositioning for a speculative trade are still invisible to rivals until they buy cargo.
