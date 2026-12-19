@@ -21,7 +21,8 @@ incompatible save versions, invalid seeds) surface inline with `role="alert"`. L
 starting a new seeded world calls `resetForNewWorld()` and replaces the `Simulation` in `App`.
 
 - **Economy mode** (`sim.logistics !== null`): `Ledgers` on the left and `Inspector` on the
-  right. `LayerToggles` surfaces the four economy overlays directly and collapses the map/orrery
+  right. `TopBar`, `Ledgers`, `Inspector`, and `EventFeed` are lazy-loaded via `React.lazy` so
+  orrery-mode first paint omits their chunks. `LayerToggles` surfaces the four economy overlays directly and collapses the map/orrery
   layers behind a `Map layers` disclosure. At widths up to 760 px, a compact row opens Ledgers,
   Details, Layers, or Activity. The panels share one scrollable drawer position, start closed,
   and open one at a time. Time controls remain visible and the exposed map still receives pointer

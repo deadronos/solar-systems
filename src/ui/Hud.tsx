@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useSimulation } from '../render/index.ts';
 import type { WorldSnapshot } from '../sim/logistics/index.ts';
 import { useSelectionStore } from '../state/selectionStore.ts';
@@ -7,11 +7,17 @@ import { BodyPicker } from './BodyPicker.tsx';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { InfoPanel } from './InfoPanel.tsx';
 import { LayerToggles } from './LayerToggles.tsx';
-import { EventFeed } from './logistics/EventFeed.tsx';
-import { Inspector } from './logistics/Inspector.tsx';
-import { Ledgers } from './logistics/Ledgers.tsx';
-import { TopBar } from './logistics/TopBar.tsx';
 import { TimeControls } from './TimeControls.tsx';
+
+// Lazy-load logistics UI panels so pure orrery mode never pays for their bundle weight.
+const EventFeed = lazy(() =>
+  import('./logistics/EventFeed.tsx').then((m) => ({ default: m.EventFeed })),
+);
+const Inspector = lazy(() =>
+  import('./logistics/Inspector.tsx').then((m) => ({ default: m.Inspector })),
+);
+const Ledgers = lazy(() => import('./logistics/Ledgers.tsx').then((m) => ({ default: m.Ledgers })));
+const TopBar = lazy(() => import('./logistics/TopBar.tsx').then((m) => ({ default: m.TopBar })));
 
 const MOBILE_PANELS = [
   { id: 'ledgers', label: 'Ledgers' },
@@ -115,7 +121,9 @@ export function Hud({ onLoadSnapshot, onNewWorld }: HudProps = {}) {
       {economy && (
         <div className="hud__top">
           <ErrorBoundary label="top bar">
-            <TopBar onLoadSnapshot={onLoadSnapshot} onNewWorld={onNewWorld} />
+            <Suspense fallback={null}>
+              <TopBar onLoadSnapshot={onLoadSnapshot} onNewWorld={onNewWorld} />
+            </Suspense>
           </ErrorBoundary>
         </div>
       )}
@@ -139,7 +147,15 @@ export function Hud({ onLoadSnapshot, onNewWorld }: HudProps = {}) {
         id={`${panelId}-ledgers`}
         data-mobile-open={mobilePanel === 'ledgers'}
       >
-        <ErrorBoundary label="ledger">{economy ? <Ledgers /> : <BodyPicker />}</ErrorBoundary>
+        <ErrorBoundary label="ledger">
+          {economy ? (
+            <Suspense fallback={null}>
+              <Ledgers />
+            </Suspense>
+          ) : (
+            <BodyPicker />
+          )}
+        </ErrorBoundary>
       </div>
       <div className="hud__right">
         <div
@@ -149,7 +165,9 @@ export function Hud({ onLoadSnapshot, onNewWorld }: HudProps = {}) {
         >
           {economy ? (
             <ErrorBoundary label="inspector" resetKey={selectedKey}>
-              <Inspector />
+              <Suspense fallback={null}>
+                <Inspector />
+              </Suspense>
             </ErrorBoundary>
           ) : (
             <ErrorBoundary label="info panel" resetKey={focusId}>
@@ -181,7 +199,9 @@ export function Hud({ onLoadSnapshot, onNewWorld }: HudProps = {}) {
             data-mobile-open={mobilePanel === 'activity'}
           >
             <ErrorBoundary label="activity feed">
-              <EventFeed />
+              <Suspense fallback={null}>
+                <EventFeed />
+              </Suspense>
             </ErrorBoundary>
           </div>
         )}
