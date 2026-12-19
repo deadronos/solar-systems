@@ -68,10 +68,22 @@ function tableWriter<T extends { id: string }, Row extends { id: string }>(
   };
 }
 
+export interface DeltaWriterOptions {
+  /**
+   * Set true when the replica already started from the same restored snapshot, so existing
+   * events and chart series are not re-sent on the first delta.
+   */
+  fromExisting?: boolean;
+}
+
 /** Produces successive deltas of a live world (each one relative to the previous). */
-export function createDeltaWriter(world: LogisticsWorld): () => WorldDelta {
-  let sentEvents = 0;
-  const statsCursor: StatsCursor = new Map();
+export function createDeltaWriter(
+  world: LogisticsWorld,
+  options: DeltaWriterOptions = {},
+): () => WorldDelta {
+  let sentEvents = options.fromExisting ? world.events.count : 0;
+  const statsCursor: StatsCursor =
+    options.fromExisting && world.stats ? world.stats.cursor() : new Map();
   const ships = tableWriter(world.ships, (ship) => {
     const { plan: _plan, ...fields } = ship;
     return fields;

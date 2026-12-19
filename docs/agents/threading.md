@@ -25,13 +25,21 @@ Where the economy runs and how the main thread sees it. Read this before changin
   Unmounting `SimulationProvider` or replacing its simulation disposes the old worker.
 - `Simulation` falls back to inline if the worker fails **before** it delivered anything. A
   failure after start applies all queued valid deltas, sets `economyError`, and freezes the
-  map clock at the last applied economy tick. The authoritative snapshot
-  API currently runs independently of the worker protocol (see [economy.md](economy.md)).
+  map clock at the last applied economy tick. When constructed with a `snapshot`, both the
+  worker and any inline fallback restore from that snapshot rather than day zero.
 
 ## Protocol
 
-Main → worker: `init { scenario, catalog }`, then `target { jd }` (monotonic; at most one per
-frame). Worker → main: `delta` or `error`.
+Main → worker: `init { scenario, catalog, snapshot? }`, `target { jd }` (monotonic; at most one per
+frame), and `snapshot { requestId }` (asks the authoritative worker for a detached `WorldSnapshot`
+between ticks). Worker → main: `delta`, `error`, `snapshot { requestId, snapshot }`, or
+`snapshotError { requestId, message }` (a snapshot error leaves the running world intact).
+
+When initializing from a `snapshot`, both the worker and the main-thread replica call
+`restoreWorld` (with `controllers: false` on the replica), and `createDeltaWriter(world, {
+fromExisting: true })` skips re-sending events and chart samples already present in the snapshot.
+Loading a save or starting a new seeded world in `App` replaces the `Simulation` instance, so
+`SimulationProvider` disposes the old worker before starting the fresh one.
 
 The worker (`createEconomyServer`, independent of the Worker API so tests can drive it):
 

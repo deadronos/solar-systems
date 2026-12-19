@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSimulation } from '../../render/index.ts';
-import { netWorth } from '../../sim/logistics/index.ts';
+import { netWorth, type WorldSnapshot } from '../../sim/logistics/index.ts';
 import {
   activeShipments,
   followNextShipment,
@@ -13,12 +13,19 @@ import { formatRate, formatRateValue } from '../format.ts';
 import { useClockState } from '../hooks.ts';
 import { EntityLink, useTick } from './common.tsx';
 import { fmtMoney, fmtTonnes } from './format.ts';
+import { SavesDialog } from './SavesDialog.tsx';
+
+export interface TopBarProps {
+  onLoadSnapshot?: (snapshot: WorldSnapshot) => void;
+  onNewWorld?: (seed: number) => void;
+}
 
 /** Economy at a glance: achieved speed, trade volume, market leader, and shipment jump. */
-export function TopBar() {
+export function TopBar({ onLoadSnapshot, onNewWorld }: TopBarProps) {
   useTick(2);
   const sim = useSimulation();
   useClockState(sim.clock);
+  const [savesOpen, setSavesOpen] = useState(false);
   const world = sim.logistics;
   const companyFilter = useSelectionStore((s) => s.companyFilter);
   const selected = useSelectionStore((s) => s.selected);
@@ -101,7 +108,26 @@ export function TopBar() {
         >
           Overview
         </button>
+        {onLoadSnapshot && onNewWorld && (
+          <button
+            type="button"
+            className="topbar__action topbar__action--saves"
+            onClick={() => setSavesOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={savesOpen}
+            title="Save, load, or start a new seeded world"
+          >
+            Saves
+          </button>
+        )}
       </span>
+      {savesOpen && onLoadSnapshot && onNewWorld && (
+        <SavesDialog
+          onClose={() => setSavesOpen(false)}
+          onLoadSnapshot={onLoadSnapshot}
+          onNewWorld={onNewWorld}
+        />
+      )}
     </header>
   );
 }

@@ -2,6 +2,7 @@ import { createBelt, DEFAULT_BELTS, type Belt, type BeltDefinition } from './bel
 import { DEFAULT_CATALOG } from './data/catalog.ts';
 import type { LogisticsView } from './logistics/core/view.ts';
 import { MAX_RATE_SECONDS_PER_SECOND } from './logistics/core/time.ts';
+import type { WorldSnapshot } from './logistics/createWorld.ts';
 import type { ScenarioConfig } from './logistics/economy/types.ts';
 import {
   InlineEconomy,
@@ -23,6 +24,8 @@ export interface SimulationOptions extends InlineOptions {
   rate?: number;
   /** Run the logistics economy on top of the orrery. */
   scenario?: ScenarioConfig;
+  /** Restore a previously captured economy snapshot (takes precedence over `scenario`/`startJd`). */
+  snapshot?: WorldSnapshot;
   /**
    * Where the economy runs. 'inline' (default) advances it on this thread within a per-frame
    * budget. 'worker' runs it in a Web Worker, falling back to inline when workers are
@@ -56,30 +59,46 @@ export class Simulation {
   economyError: string | null = null;
   readonly #catalog: readonly BodyDefinition[];
   readonly #scenario: ScenarioConfig | null;
+  readonly #snapshot: WorldSnapshot | undefined;
   readonly #inline: InlineOptions;
   #economy: EconomyBackend | null;
 
   constructor(options: SimulationOptions = {}) {
-    const startJd = options.scenario?.startJd ?? options.startJd;
+    this.#snapshot = options.snapshot;
+    this.#scenario = options.snapshot?.config ?? options.scenario ?? null;
+    const startJd = options.snapshot?.world.jd ?? options.scenario?.startJd ?? options.startJd;
     this.clock = new SimClock(startJd, options.rate);
     this.#catalog = options.catalog ?? DEFAULT_CATALOG;
     this.ephemeris = new Ephemeris(this.#catalog);
     this.belts = (options.belts ?? DEFAULT_BELTS).map(createBelt);
-    this.#scenario = options.scenario ?? null;
     this.#inline = options;
     this.#economy = null;
     if (this.#scenario) {
       const spawn = options.spawnWorker ?? (canUseWorkers() ? spawnEconomyWorker : null);
       this.#economy =
         options.economy === 'worker' && spawn
-          ? new WorkerEconomy(spawn, this.#scenario, this.#catalog, this.ephemeris)
+          ? new WorkerEconomy(spawn, this.#scenario, this.#catalog, this.ephemeris, this.#snapshot)
           : this.#inlineEconomy();
     }
     this.ephemeris.update(this.clock.jd);
   }
 
   #inlineEconomy(): EconomyBackend {
-    return new InlineEconomy(this.#scenario!, this.ephemeris, this.#inline);
+    return new InlineEconomy(this.#scenario!, this.ephemeris, {
+      ...this.#inline,
+      snapshot: this.#snapshot,
+    });
+  }
+
+  /** Active economy seed, or null in orrery-only mode. */
+  get seed(): number | null {
+    return this.#scenario?.seed ?? null;
+  }
+
+  /** Capture a detached snapshot from the authoritative economy world. */
+  snapshot(): Promise<WorldSnapshot> {
+    if (!this.#economy) return Promise.reject(new Error('No economy world to save'));
+    return this.#economy.requestSnapshot();
   }
 
   /**

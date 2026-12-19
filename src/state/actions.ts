@@ -55,6 +55,19 @@ export function resetOverview(): void {
   useViewStore.getState().setFocus('sun');
 }
 
+/** Clear all selection, history, follow and company filter state when replacing the world. */
+export function resetForNewWorld(): void {
+  useSelectionStore.setState({
+    selected: null,
+    history: [],
+    future: [],
+    follow: false,
+    companyFilter: null,
+    hoveredShip: null,
+  });
+  useViewStore.getState().setFocus('sun');
+}
+
 /** Toggle following a specific ship (selects it if not already selected). */
 export function toggleFollowShip(shipId: string): void {
   const selection = useSelectionStore.getState();

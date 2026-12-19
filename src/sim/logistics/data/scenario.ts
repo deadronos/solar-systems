@@ -19,3 +19,11 @@ export const DEFAULT_SCENARIO: ScenarioConfig = {
   companies: COMPANIES,
   constants: ECONOMY_CONSTANTS,
 };
+
+/** Return a copy of `scenario` using a specific integer seed. */
+export function withSeed(scenario: ScenarioConfig, seed: number): ScenarioConfig {
+  if (!Number.isSafeInteger(seed)) {
+    throw new Error(`Invalid seed: expected an integer, got ${seed}`);
+  }
+  return { ...scenario, seed };
+}

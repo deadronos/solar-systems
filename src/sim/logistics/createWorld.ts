@@ -127,17 +127,22 @@ function withDefaults(saved: EconomyConstants): EconomyConstants {
 }
 
 /** Restore a snapshot with the same ephemeris catalog used by the original world. */
-export function restoreWorld(snapshot: WorldSnapshot, ephemeris: Ephemeris): LogisticsWorld {
+export function restoreWorld(
+  snapshot: WorldSnapshot,
+  ephemeris: Ephemeris,
+  options: { controllers?: boolean } = {},
+): LogisticsWorld {
   if (snapshot.version !== 1) throw new Error(`Unsupported snapshot version: ${snapshot.version}`);
   const state = structuredClone(snapshot);
   state.config = { ...state.config, constants: withDefaults(state.config.constants) };
+  const installAi = options.controllers ?? state.controllerRunner !== null;
   const world = createWorld(state.config, ephemeris, {
-    controllers: state.controllerRunner !== null,
+    controllers: installAi,
   });
   const runtime = runtimes.get(world)!;
   world.restore(state.world);
   runtime.stats.restore(state.stats);
-  if (state.controllerRunner) {
+  if (installAi && state.controllerRunner) {
     world.controllers.clear();
     for (const [id, memory] of state.controllerRunner.brains) {
       const brain = new AiBrain();

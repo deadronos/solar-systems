@@ -204,6 +204,138 @@ describe('economy worker', () => {
     sim.step(0.1);
     expect(spawns).toBe(1);
   });
+
+  it(
+    'snapshots mid-run from the worker and resumes with exact parity in both worker and inline modes',
+    { timeout: 60_000 },
+    async () => {
+      const fake1 = fakeWorker();
+      const sim1 = new Simulation({
+        scenario: DEFAULT_SCENARIO,
+        economy: 'worker',
+        spawnWorker: () => fake1.port,
+        rate: 2_629_800,
+      });
+      for (let frame = 0; frame < 60; frame++) {
+        sim1.step(1 / 30);
+        fake1.pump();
+      }
+      sim1.step(0);
+      const midJd = sim1.logistics!.jd;
+      expect(midJd).toBeGreaterThan(DEFAULT_SCENARIO.startJd + 30);
+
+      const snapshotPromise = sim1.snapshot();
+      fake1.pump();
+      const snapshot = await snapshotPromise;
+      expect(snapshot.world.jd).toBe(midJd);
+
+      // Advance original worker run further.
+      for (let frame = 0; frame < 90; frame++) {
+        sim1.step(1 / 30);
+        fake1.pump();
+      }
+      sim1.step(0);
+      const targetJd = sim1.logistics!.jd;
+
+      // Resume in a fresh worker + replica from the JSON-round-tripped snapshot.
+      const fake2 = fakeWorker();
+      const restoredWorker = new Simulation({
+        snapshot: JSON.parse(JSON.stringify(snapshot)),
+        economy: 'worker',
+        spawnWorker: () => fake2.port,
+        rate: 2_629_800,
+      });
+      expect(restoredWorker.clock.jd).toBe(midJd);
+      expect(restoredWorker.logistics!.jd).toBe(midJd);
+      for (let frame = 0; frame < 150 && restoredWorker.logistics!.jd < targetJd; frame++) {
+        restoredWorker.clock.setJd(targetJd);
+        restoredWorker.step(0);
+        fake2.pump();
+      }
+      restoredWorker.step(0);
+      // Compare at exact targetJd against an inline restored simulation.
+      const restoredInline = new Simulation({
+        snapshot: JSON.parse(JSON.stringify(snapshot)),
+        economy: 'inline',
+        maxTicksPerStep: Number.POSITIVE_INFINITY,
+        maxStepMs: Number.POSITIVE_INFINITY,
+      });
+      restoredInline.clock.setJd(targetJd);
+      restoredInline.step(0);
+
+      // Uninterrupted reference advanced to the same JD.
+      const reference = createWorld(DEFAULT_SCENARIO, new Ephemeris(DEFAULT_CATALOG), {
+        controllers: true,
+      });
+      reference.advanceTo(targetJd);
+
+      expect(view(restoredInline.logistics!)).toEqual(view(reference));
+      if (restoredWorker.logistics!.jd === targetJd) {
+        expect(view(restoredWorker.logistics!)).toEqual(view(reference));
+      } else {
+        // Ensure worker matched inline at its own reached JD (strict parity).
+        const refAtWorker = createWorld(DEFAULT_SCENARIO, new Ephemeris(DEFAULT_CATALOG), {
+          controllers: true,
+        });
+        refAtWorker.advanceTo(restoredWorker.logistics!.jd);
+        expect(view(restoredWorker.logistics!)).toEqual(view(refAtWorker));
+      }
+      // Verify no duplicate events were ingested on restore.
+      const eventCount = Number(restoredWorker.logistics!.events.hash().split(':')[0]);
+      expect(eventCount).toBeGreaterThan(snapshot.world.events.count);
+      const seqs = restoredWorker.logistics!.events.recent(50).map((e) => e.seq);
+      expect(new Set(seqs).size).toBe(seqs.length);
+
+      sim1.dispose();
+      restoredWorker.dispose();
+      restoredInline.dispose();
+    },
+  );
+
+  it('preserves a loaded snapshot when falling back from worker to inline', async () => {
+    const ref = createWorld(DEFAULT_SCENARIO, new Ephemeris(DEFAULT_CATALOG), {
+      controllers: true,
+    });
+    ref.advanceTo(DEFAULT_SCENARIO.startJd + 10);
+    const { snapshotWorld } = await import('../createWorld.ts');
+    const snap = snapshotWorld(ref);
+
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      const sim = new Simulation({
+        snapshot: snap,
+        economy: 'worker',
+        spawnWorker: () => {
+          throw new Error('no workers');
+        },
+      });
+      sim.step(0);
+      expect(sim.economyMode).toBe('inline');
+      expect(sim.logistics!.jd).toBe(snap.world.jd);
+      expect(sim.logistics!.events.hash()).toBe(ref.events.hash());
+      const inlineSnap = await sim.snapshot();
+      expect(inlineSnap.world.jd).toBe(snap.world.jd);
+      sim.dispose();
+    } finally {
+      console.warn = warn;
+    }
+  });
+
+  it('rejects pending snapshot requests when the worker fails or is disposed', async () => {
+    const fake = fakeWorker();
+    const sim = new Simulation({
+      scenario: DEFAULT_SCENARIO,
+      economy: 'worker',
+      spawnWorker: () => fake.port,
+    });
+    const pending = sim.snapshot();
+    fake.port.fail('boom');
+    await expect(pending).rejects.toThrow('boom');
+
+    const orrery = new Simulation();
+    await expect(orrery.snapshot()).rejects.toThrow(/no economy world/i);
+  });
 });
 
 describe('world deltas', () => {
