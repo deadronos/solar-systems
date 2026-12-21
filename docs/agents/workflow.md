@@ -23,7 +23,7 @@ Commands, toolchain, branches, releases. Read this before running or shipping an
 pnpm dev            # Vite dev server (the desktop preview uses port 5179, see .claude/launch.json)
 pnpm check          # typecheck + lint + format:check + test + test:perf — must pass before "done"
 pnpm test           # vitest run, all but the perf guard (~50 s; the 20-year soaks are slow)
-pnpm test:perf      # the ≥ 1,000 ticks/s guard, alone
+pnpm test:perf      # the headless tick-rate guard, alone (≥ 1,000/s local, ≥ 500/s in CI)
 pnpm test:browser   # Playwright Chromium smoke tests in e2e/
 pnpm bench:economy  # mature and large-fleet tick benchmarks
 pnpm bench:payload  # worker delta payload size benchmark
